@@ -1,0 +1,29 @@
+FocusCam phase 1
+================
+
+This folder is the Windows copy of FocusCam. Follow these five steps.
+
+1. Unzip this folder onto the PC, for example to Documents\FocusCam. Keep all the files together.
+
+2. Double-click setup.bat.
+   Windows may show a SmartScreen warning that says "Windows protected your PC" because this file is not from the Microsoft Store. Click More info, then click Run anyway.
+   If a blue or black window asks whether to allow the script, choose Yes or Run.
+   Setup installs Python if needed, downloads the camera models once, and puts a FocusCam shortcut on the desktop. Leave the window open until it says Setup finished.
+
+3. Open the FocusCam folder and double-click run.bat after typing nothing, or open Command Prompt in that folder and run:
+   run.bat --self-test
+   This check does not need the webcam. It should end with "Self-test passed".
+
+4. For a first real camera check, run:
+   run.bat --demo
+   Follow the on-screen prompts: look at the screen, look away, hold up a phone, leave the chair, and close your eyes. The camera turns on only for this demo.
+
+5. For daily use, double-click the FocusCam shortcut on the desktop. Click Start, look at the center of the screen for about 5 seconds, then work. Click Stop, or press Ctrl+Shift+F, when the session ends. The camera light in the small window is red while the camera is on.
+
+The nightly output file is:
+C:\Users\josen\Josenfile\Jarvis\focus-vision.json
+
+Clips, if a look-away, phone, or empty desk is saved, go to:
+C:\Users\josen\Josenfile\FocusCam\clips
+
+More detail is in README.md.
