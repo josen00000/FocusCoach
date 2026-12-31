@@ -18,6 +18,8 @@ def cfg():
     config["looking_away_clip_min_seconds"] = 20
     config["clip_before_seconds"] = 10
     config["clip_after_seconds"] = 20
+    config["save_clips"] = False
+    config["lost_focus_debounce_seconds"] = 3
     return config
 
 

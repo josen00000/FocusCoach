@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import queue
+import time
 import tkinter as tk
 from tkinter import ttk
 from typing import Any
@@ -18,18 +19,19 @@ class FocusCamApp:
         self.events: queue.Queue[dict[str, Any]] = queue.Queue()
         self.controller = SessionController(cfg, status_cb=self.events.put)
         self.watcher = SignalWatcher(cfg["signal_path"])
+        self.confirm_until = 0.0
         self.root = tk.Tk()
         self.root.title("FocusCam")
         self.root.attributes("-topmost", True)
         self.root.resizable(False, False)
-        self.root.geometry("320x210")
+        self.root.geometry("340x180")
 
         self.indicator = tk.Canvas(self.root, width=18, height=18, highlightthickness=0)
         self.indicator.grid(row=0, column=0, padx=10, pady=10, sticky="w")
         self.dot = self.indicator.create_oval(2, 2, 16, 16, fill="#666666", outline="")
 
         self.status = tk.StringVar(value="Camera off. Start a session when you sit down.")
-        ttk.Label(self.root, textvariable=self.status, wraplength=280).grid(
+        ttk.Label(self.root, textvariable=self.status, wraplength=290).grid(
             row=0, column=1, padx=8, pady=10, sticky="w"
         )
 
@@ -38,28 +40,25 @@ class FocusCamApp:
         ttk.Button(buttons, text="Start", command=self.start_manual).pack(side="left", padx=6)
         ttk.Button(buttons, text="Stop", command=self.stop_manual).pack(side="left", padx=6)
 
-        self.label_frame = ttk.Frame(self.root)
-        self.label_frame.grid(row=2, column=0, columnspan=2, pady=4)
-        self.label_prompt = tk.StringVar(value="")
-        ttk.Label(self.label_frame, textvariable=self.label_prompt).pack()
-        answers = ttk.Frame(self.label_frame)
-        answers.pack()
-        ttk.Button(answers, text="Yes, focused", command=lambda: self.answer(True)).pack(side="left", padx=4)
-        ttk.Button(answers, text="No", command=lambda: self.answer(False)).pack(side="left", padx=4)
+        self.notice = tk.StringVar(value="")
+        ttk.Label(self.root, textvariable=self.notice, wraplength=310).grid(
+            row=2, column=0, columnspan=2, padx=8, pady=2
+        )
 
         hint = (
             f"Hotkeys: {cfg.get('hotkey_toggle')} start/stop, "
-            f"{cfg.get('hotkey_focused_yes')} yes, {cfg.get('hotkey_focused_no')} no"
+            f"{cfg.get('hotkey_lost_focus')} lost focus"
         )
-        ttk.Label(self.root, text=hint, wraplength=300).grid(row=3, column=0, columnspan=2, padx=8, pady=8)
+        ttk.Label(self.root, text=hint, wraplength=310).grid(row=3, column=0, columnspan=2, padx=8, pady=8)
 
-        self.hotkeys = HotkeyListener(
-            {
-                str(cfg.get("hotkey_toggle")): self.toggle,
-                str(cfg.get("hotkey_focused_yes")): lambda: self.answer(True),
-                str(cfg.get("hotkey_focused_no")): lambda: self.answer(False),
-            }
-        )
+        bindings = {
+            str(cfg.get("hotkey_toggle")): self.toggle,
+            str(cfg.get("hotkey_lost_focus")): self.mark_lost_focus,
+        }
+        alias = cfg.get("hotkey_lost_focus_alias")
+        if alias:
+            bindings[str(alias)] = self.mark_lost_focus
+        self.hotkeys = HotkeyListener(bindings)
         self.root.protocol("WM_DELETE_WINDOW", self.on_close)
         self.root.after(200, self._tick)
         self.hotkeys.start()
@@ -76,9 +75,8 @@ class FocusCamApp:
         else:
             self.start_manual()
 
-    def answer(self, focused: bool) -> None:
-        self.controller.answer_label(focused)
-        self.label_prompt.set("")
+    def mark_lost_focus(self) -> None:
+        self.controller.mark_lost_focus()
 
     def _set_camera_dot(self, on: bool) -> None:
         self.indicator.itemconfigure(self.dot, fill="#d32f2f" if on else "#666666")
@@ -97,6 +95,7 @@ class FocusCamApp:
             planned = signal.get("planned_minutes") if signal else None
             self.controller.start(session_id=session_id, planned_minutes=planned, source="signal")
 
+        disk_warning = None
         while True:
             try:
                 status = self.events.get_nowait()
@@ -107,12 +106,23 @@ class FocusCamApp:
             phase = status.get("phase", "")
             message = status.get("message", "")
             state = status.get("state", "unknown")
-            if phase == "label":
-                self.label_prompt.set("Focused right now? Y/N")
+            disk_warning = status.get("disk_warning") or disk_warning
+            if phase == "lost_focus":
+                self.notice.set("Lost focus marked")
+                self.confirm_until = time.monotonic() + 2.0
             if camera_on:
                 self.status.set(f"Camera on · {phase} · {state}. {message}")
             else:
                 self.status.set(message or "Camera off.")
+
+        if self.confirm_until and time.monotonic() >= self.confirm_until:
+            if not disk_warning:
+                self.notice.set("")
+            self.confirm_until = 0.0
+        if disk_warning:
+            self.notice.set(disk_warning)
+        elif self.controller.disk_warning and not self.confirm_until:
+            self.notice.set(self.controller.disk_warning)
 
         if self.controller.camera_on:
             self._set_camera_dot(True)

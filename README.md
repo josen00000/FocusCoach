@@ -12,7 +12,7 @@ This repository is the FocusCoach home for that tracker. Short Windows steps are
 
 ## Hardware status
 
-Phase 1 unit tests and the synthetic self-test can run on a machine with no webcam. The code is **untested on real Windows hardware**. Webcam capture, global hotkeys, MP4 clip writing, and `setup.bat` still need a first run on the PC.
+Phase 1 unit tests and the synthetic self-test can run on a machine with no webcam. The code is **untested on real Windows hardware**. Webcam capture, 1280x720 requests, H.264 session video, global hotkeys, MP4 writing, disk-space warnings, and `setup.bat` still need a first run on the PC.
 
 ## Setup
 
@@ -53,14 +53,16 @@ Then set `"detector_backend": "yolo"` in `config.json`. Ultralytics YOLO is **AG
 run.bat --demo
 ```
 
-The demo asks you to look away, hold up a phone, leave the chair, and close your eyes, then prints the detected timeline.
+The demo asks you to look away, hold up a phone, leave the chair, close your eyes, and press `Ctrl+Shift+L` once, then prints the detected timeline.
 
 5. Click **Stop**, or press `Ctrl+Shift+F`. The camera turns off and the session is appended to `focus-vision.json`.
 
 Hotkeys:
 
 - `Ctrl+Shift+F` start or stop
-- `Ctrl+Shift+Y` / `Ctrl+Shift+N` answer the optional focus prompt
+- `Ctrl+Shift+L` mark that you noticed you lost focus
+
+Press `Ctrl+Shift+L` only when you notice a slip. FocusCam never asks a question and never needs a key while you are focused. `Ctrl+Shift+N` is an alias for the same lost-focus mark. The old `Ctrl+Shift+Y` focused prompt is gone.
 
 ## What each state means
 
@@ -142,17 +144,27 @@ Timestamps are ISO-8601 with the America/Chicago offset, for example `2026-12-31
           "start": "2026-12-31T09:11:50.000-06:00",
           "end": "2026-12-31T09:12:20.000-06:00",
           "trigger_state": "looking_away",
-          "file": "C:\\Users\\josen\\Josenfile\\FocusCam\\clips\\2026-12-31\\091200_looking_away.mp4"
+          "file": null
         }
       ],
       "labels": [
         {
-          "at": "2026-12-31T09:20:00.000-06:00",
-          "focused": true,
-          "source": "prompt"
+          "type": "lost_focus",
+          "t": "2026-12-31T09:20:00.000-06:00",
+          "video_offset_seconds": 1200.0,
+          "state_at_press": "looking_away"
         }
       ],
-      "camera_errors": []
+      "camera_errors": [],
+      "video": {
+        "file": "C:\\Users\\josen\\Josenfile\\FocusCam\\videos\\2026-12-31\\jarvis-session-id-or-focuscam-id.mp4",
+        "width": 1280,
+        "height": 720,
+        "fps": 10,
+        "codec": "avc1",
+        "started_at": "2026-12-31T09:00:00.120-06:00",
+        "frame_count": 27000
+      }
     }
   ]
 }
@@ -160,7 +172,9 @@ Timestamps are ISO-8601 with the America/Chicago offset, for example `2026-12-31
 
 When a session ends, FocusCam tries to replace its own id with the Jarvis id from `focus-sessions.json` whose `[started_at, ended_at]` overlaps this session the most. If `focus-active.json` already supplied a `session_id`, that id is used from the start.
 
-The nightly bot can line this file up with ActivityWatch and the Jarvis survey. The bot never needs to open the clips.
+`video.started_at` is the wall-clock time of the first recorded frame, so timeline and window timestamps can be lined up with video time. If recording fails, `video` is `null` and `camera_errors` stores the reason.
+
+The nightly bot can line this file up with ActivityWatch and the Jarvis survey. The bot never needs to open the videos.
 
 ## `focus-active.json` contract for Jarvis
 
@@ -190,40 +204,50 @@ FocusCam polls about once a second. A new file, or a file whose `active` is not 
 
 Write the file atomically (temp file plus rename), the same way FocusCam writes `focus-vision.json`.
 
-## Clips
+## Session video
 
-Josen chose to save video. FocusCam keeps a short rolling buffer in memory and writes an MP4, with **no audio**, when the smoothed state leaves `focused_on_screen` and enters:
+While a session runs, FocusCam saves the whole session as one MP4 with **no audio**. It asks the camera for 1280x720 at 10 fps. Live analysis still uses the full camera frames. If the camera cannot provide 1280x720, FocusCam records at the camera's native size and notes that in `camera_errors`.
 
-- `looking_away`, only if that look-away lasts longer than 20 seconds
-- `phone_visible`
-- `away_from_desk`
+FocusCam tries H.264 (`avc1`) first, then falls back to `mp4v`, and stores the codec that was used.
 
-Default clip window: 10 seconds before the transition through 20 seconds after, at 480x270.
+Videos live outside the Jarvis folder:
 
-Clips live outside the Jarvis folder:
+`C:\Users\josen\Josenfile\FocusCam\videos\<YYYY-MM-DD>\<session_id>.mp4`
 
-`C:\Users\josen\Josenfile\FocusCam\clips\<YYYY-MM-DD>\`
+The folder comes from `videos_dir` in `config.json`.
 
 Retention:
 
-- delete clips older than 14 days
-- if the folder is over 2 GB, delete the oldest clips first
+- delete session videos older than 30 days (`video_retention_days`)
+- never delete a video early to free space
+- if free disk space drops under about 5 GB, show a warning in the window and log it, and keep recording
 
-Both limits are in `config.json`. Nothing is uploaded.
+## Lost-focus markers and the hotkey
+
+Lost-focus moments stay in the session record as markers in `clips`, even when short clip files are off. Each marker has `start`, `end`, `trigger_state`, and `file` (`null` unless short clips are enabled).
+
+Press `Ctrl+Shift+L` when you notice you have lost focus. Each accepted press appends:
+
+```json
+{
+  "type": "lost_focus",
+  "t": "2026-12-31T09:20:00.000-06:00",
+  "video_offset_seconds": 1200.0,
+  "state_at_press": "looking_away"
+}
+```
+
+The window shows a brief "Lost focus marked" line. There is no sound and no popup that steals focus. Presses within 3 seconds of the previous accepted press are ignored.
+
+Short clip files stay available behind `"save_clips": true`. The default is `false` because the full session video already covers those moments. If you turn clips back on, FocusCam still writes the old 480x270 no-audio clips under `clips_dir` and still applies the 14-day / 2 GB clip limits.
 
 ## Optional labels
 
-`config.json` has:
-
-```json
-"labels": { "mode": "off", "min_prompts": 2, "max_prompts": 3 }
-```
-
-Leave `mode` as `"off"` to disable prompts. Set it to `"random"` to ask "Focused right now? Y/N" two or three times in a session. Answers are stored in `labels` for the later personal model.
+Random in-session "Focused right now?" prompts are off. `labels.mode` stays `"off"`. The later personal model uses the lost-focus presses instead.
 
 ## Privacy and network
 
-FocusCam itself has no telemetry and never uploads frames, clips, or JSON.
+FocusCam itself has no telemetry and never uploads frames, videos, clips, or JSON.
 
 Models download once at setup into `models\`. After that, detection runs locally on CPU.
 
@@ -249,11 +273,13 @@ If you enable YOLO, FocusCam sets Ultralytics `sync=False` so that package does 
 
 `focuscam/phase3/train.py` is a stub. The later trainer should:
 
-1. Load windows and labels from `focus-vision.json`.
+1. Load windows, video metadata, and lost-focus labels from `focus-vision.json`.
 2. Join Jarvis surveys from `focus-sessions.json` and ActivityWatch blocks by time.
-3. Train a small classifier, such as logistic regression or gradient boosting, on Josen's labels.
-4. Evaluate on held-out **sessions**, not random windows from the same session.
-5. Compare that personal model with a DAiSEE-style engagement baseline (very low / low / high / very high) mapped onto focused vs not focused.
+3. Treat each `Ctrl+Shift+L` press as a mark that the stretch before it was not focused. The default lookback is 60 seconds (`lost_focus_lookback_seconds`). The drift likely started before Josen noticed, so the trainer should search lookback windows rather than treating the press instant as the exact start.
+4. Treat stretches at least 5 minutes away from any press, in sessions where the survey says focused, as focused candidates.
+5. Train a small classifier, such as logistic regression or gradient boosting, on those labels.
+6. Evaluate on held-out **sessions**, not random windows from the same session.
+7. Compare that personal model with a DAiSEE-style engagement baseline (very low / low / high / very high) mapped onto focused vs not focused.
 
 No model is trained in this phase.
 
@@ -267,4 +293,4 @@ No model is trained in this phase.
 
 CI can run the tests and the self-test with no webcam.
 
-Downloaded model files, `.venv`, `clips/`, `*.mp4`, and local caches stay out of git. Setup downloads the models into `models\` on the PC.
+Downloaded model files, `.venv`, `videos/`, `clips/`, `*.mp4`, and local caches stay out of git. Setup downloads the models into `models\` on the PC.

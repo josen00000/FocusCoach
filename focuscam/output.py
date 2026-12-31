@@ -21,6 +21,17 @@ SESSION_KEYS = (
     "clips",
     "labels",
     "camera_errors",
+    "video",
+)
+
+VIDEO_KEYS = (
+    "file",
+    "width",
+    "height",
+    "fps",
+    "codec",
+    "started_at",
+    "frame_count",
 )
 
 WINDOW_FEATURE_KEYS = (
@@ -164,16 +175,45 @@ def validate_session(session: dict[str, Any]) -> None:
         _check_timestamp(clip.get("start"), f"clips[{index}].start")
         _check_timestamp(clip.get("end"), f"clips[{index}].end")
         _require(clip.get("trigger_state") in STATES, f"clips[{index}].trigger_state is invalid")
-        _require(isinstance(clip.get("file"), str) and clip["file"], f"clips[{index}].file must be a path")
+        file_value = clip.get("file")
+        _require(
+            file_value is None or (isinstance(file_value, str) and file_value),
+            f"clips[{index}].file must be a path or null",
+        )
 
     _require(isinstance(session["labels"], list), "labels must be a list")
     for index, label in enumerate(session["labels"]):
         _require(isinstance(label, dict), f"labels[{index}] must be an object")
+        if label.get("type") == "lost_focus":
+            _check_timestamp(label.get("t"), f"labels[{index}].t")
+            _check_nullable_number(label.get("video_offset_seconds"), f"labels[{index}].video_offset_seconds")
+            _require(
+                isinstance(label.get("video_offset_seconds"), (int, float))
+                and not isinstance(label.get("video_offset_seconds"), bool),
+                f"labels[{index}].video_offset_seconds must be a number",
+            )
+            _require(label.get("state_at_press") in STATES, f"labels[{index}].state_at_press is invalid")
+            continue
         _check_timestamp(label.get("at"), f"labels[{index}].at")
         _require(isinstance(label.get("focused"), bool), f"labels[{index}].focused must be true or false")
         _require(isinstance(label.get("source"), str) and label["source"], f"labels[{index}].source must be a string")
 
     _require(isinstance(session["camera_errors"], list), "camera_errors must be a list")
+
+    video = session["video"]
+    if video is None:
+        return
+    _require(isinstance(video, dict), "video must be an object or null")
+    for key in VIDEO_KEYS:
+        _require(key in video, f"video missing {key}")
+    _require(isinstance(video["file"], str) and video["file"], "video.file must be a path")
+    for key in ("width", "height", "fps", "frame_count"):
+        _require(
+            isinstance(video[key], (int, float)) and not isinstance(video[key], bool),
+            f"video.{key} must be a number",
+        )
+    _require(isinstance(video["codec"], str) and video["codec"], "video.codec must be a string")
+    _check_timestamp(video.get("started_at"), "video.started_at")
 
 
 def validate_document(document: dict[str, Any]) -> None:
