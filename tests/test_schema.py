@@ -28,6 +28,8 @@ def test_synthetic_session_matches_schema(cfg, calibration, tmp_path: Path):
     assert loaded["version"] == 1
     assert loaded["sessions"][0]["session_id"] == "schema-1"
     assert loaded["sessions"][0]["started_at"].endswith("-06:00") or loaded["sessions"][0]["started_at"].endswith("-05:00")
+    assert "video" in loaded["sessions"][0]
+    assert loaded["sessions"][0]["video"] is None
 
 
 def test_schema_rejects_zero_for_missing_feature(cfg, calibration, tmp_path: Path):

@@ -20,6 +20,7 @@ STEPS = (
     (8, "Sit back down and look at the screen."),
     (6, "Close your eyes for a few seconds."),
     (6, "Open your eyes and look at the screen."),
+    (6, "Press Ctrl+Shift+L once to mark a lost-focus moment."),
 )
 
 
@@ -55,5 +56,15 @@ def run_demo(cfg: dict[str, Any], headless: bool = False) -> int:
     print("\nDetected timeline:")
     for item in session["timeline"]:
         print(f"  {item['start']} -> {item['end']}  {item['state']}")
+    video = session.get("video")
+    if video:
+        print(
+            f"\nSession video: {video['file']} "
+            f"({video['width']}x{video['height']} {video['fps']} fps, codec {video['codec']})"
+        )
+    else:
+        print("\nSession video: none")
+    lost = [item for item in session.get("labels", []) if item.get("type") == "lost_focus"]
+    print(f"Lost-focus presses: {len(lost)}")
     print("\nIf a step was missed, check lighting, camera angle, and the known limits in the README.")
     return 0

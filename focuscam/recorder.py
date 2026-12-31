@@ -7,6 +7,7 @@ from typing import Any, Callable
 
 from focuscam.clips import ClipJob, ClipPlanner
 from focuscam.features import WindowTracker
+from focuscam.labels import LostFocusMarker
 from focuscam.states import StateSmoother, TimelineSegment
 from focuscam.timeutil import add_seconds, to_iso
 from focuscam.types import Calibration, Observation
@@ -29,6 +30,7 @@ class SessionRecorder:
         sizes = cfg.get("window_seconds", [10, 30])
         self.windows = WindowTracker(list(sizes), float(cfg.get("gaze_jump_threshold", 0.25)))
         self.clip_planner = ClipPlanner(cfg)
+        self.lost_focus = LostFocusMarker(float(cfg.get("lost_focus_debounce_seconds", 3)))
         self.origin_t: float | None = 0.0
         self.window_rows: list[dict[str, Any]] = []
         self.clip_jobs: list[ClipJob] = []
@@ -37,6 +39,8 @@ class SessionRecorder:
         self.camera_errors: list[dict[str, Any]] = []
         self.last_state = "unknown"
         self.last_t: float | None = None
+        self.video: dict[str, Any] | None = None
+        self.video_start_t: float | None = None
 
     def iso_for(self, t: float) -> str:
         if self.origin_t is None:
@@ -57,6 +61,27 @@ class SessionRecorder:
                 "source": source,
             }
         )
+
+    def set_video(self, video: dict[str, Any] | None, start_t: float | None = None) -> None:
+        self.video = video
+        if start_t is not None:
+            self.video_start_t = start_t
+
+    def video_offset_seconds(self, t: float) -> float:
+        origin = self.video_start_t if self.video_start_t is not None else (self.origin_t or 0.0)
+        return max(0.0, float(t) - float(origin))
+
+    def add_lost_focus(self, t: float) -> dict[str, Any] | None:
+        if not self.lost_focus.accept(t):
+            return None
+        label = {
+            "type": "lost_focus",
+            "t": self.iso_for(t),
+            "video_offset_seconds": round(self.video_offset_seconds(t), 3),
+            "state_at_press": self.last_state,
+        }
+        self.labels.append(label)
+        return label
 
     def _provisional_segments(self, end_t: float) -> list[TimelineSegment]:
         segments = list(self.smoother.segments)
@@ -82,7 +107,7 @@ class SessionRecorder:
         self.last_t = obs.t
         return state
 
-    def add_saved_clip(self, job: ClipJob, file_path: str) -> None:
+    def add_saved_clip(self, job: ClipJob, file_path: str | None) -> None:
         self.clip_rows.append(
             {
                 "start": self.iso_for(job.start_t),
@@ -126,6 +151,7 @@ class SessionRecorder:
             "clips": self.clip_rows,
             "labels": self.labels,
             "camera_errors": self.camera_errors,
+            "video": self.video,
         }
 
 
@@ -138,19 +164,24 @@ def replay_observations(
     on_clip: Callable[[ClipJob], str | None] | None = None,
 ) -> dict[str, Any]:
     recorder = SessionRecorder(cfg, session_id, started_at, calibration)
+    save_clips = bool(cfg.get("save_clips", False))
     for obs in observations:
         recorder.add_observation(obs)
         while recorder.clip_jobs:
             job = recorder.clip_jobs.pop(0)
-            path = on_clip(job) if on_clip else f"synthetic://{job.trigger_state}-{job.trigger_t:.1f}.mp4"
-            if path:
-                recorder.add_saved_clip(job, path)
+            path = None
+            if save_clips:
+                path = on_clip(job) if on_clip else f"synthetic://{job.trigger_state}-{job.trigger_t:.1f}.mp4"
+            recorder.add_saved_clip(job, path)
     ended = add_seconds(started_at, (observations[-1].t - observations[0].t) if observations else 0.0)
     session = recorder.finish(ended, observations[-1].t if observations else 0.0)
     while recorder.clip_jobs:
         job = recorder.clip_jobs.pop(0)
-        path = on_clip(job) if on_clip else f"synthetic://{job.trigger_state}-{job.trigger_t:.1f}.mp4"
-        if path:
-            recorder.add_saved_clip(job, path)
+        path = None
+        if save_clips:
+            path = on_clip(job) if on_clip else f"synthetic://{job.trigger_state}-{job.trigger_t:.1f}.mp4"
+        recorder.add_saved_clip(job, path)
     session["clips"] = recorder.clip_rows
+    session["video"] = recorder.video
+    session["labels"] = recorder.labels
     return session

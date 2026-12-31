@@ -74,6 +74,7 @@ def run_synthetic_pipeline(cfg: dict[str, Any], output_path: Path) -> dict[str, 
         started_at=started,
         calibration=calibration,
     )
+    session.setdefault("video", None)
     append_session(output_path, session)
     document = load_document(output_path)
     validate_document(document)
@@ -125,7 +126,8 @@ def run_self_test(config_path: str | None = None, video_path: str | None = None)
             print("FAILED: no time-window features were written")
             return 1
         print(f"Windows written: {len(session['windows'])}")
-        print(f"Clips planned: {len(session['clips'])}")
+        print(f"Lost-focus markers: {len(session['clips'])}")
+        print(f"Video field: {session.get('video')}")
         print(f"Wrote {output_path}")
 
         if video_path:

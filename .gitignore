@@ -17,6 +17,7 @@ models/*.pt
 models/*.onnx
 models/*.bin
 clips/
+videos/
 *.mp4
 *.avi
 *.log

@@ -3,7 +3,7 @@ FocusCam phase 1
 
 This folder is the Windows copy of FocusCam. Follow these five steps.
 
-1. Unzip this folder onto the PC, for example to Documents\FocusCam. Keep all the files together.
+1. Clone or copy this folder onto the PC, for example to Documents\FocusCam. Keep all the files together.
 
 2. Double-click setup.bat.
    Windows may show a SmartScreen warning that says "Windows protected your PC" because this file is not from the Microsoft Store. Click More info, then click Run anyway.
@@ -16,14 +16,14 @@ This folder is the Windows copy of FocusCam. Follow these five steps.
 
 4. For a first real camera check, run:
    run.bat --demo
-   Follow the on-screen prompts: look at the screen, look away, hold up a phone, leave the chair, and close your eyes. The camera turns on only for this demo.
+   Follow the on-screen prompts: look at the screen, look away, hold up a phone, leave the chair, close your eyes, then press Ctrl+Shift+L once. The camera turns on only for this demo.
 
-5. For daily use, double-click the FocusCam shortcut on the desktop. Click Start, look at the center of the screen for about 5 seconds, then work. Click Stop, or press Ctrl+Shift+F, when the session ends. The camera light in the small window is red while the camera is on.
+5. For daily use, double-click the FocusCam shortcut on the desktop. Click Start, look at the center of the screen for about 5 seconds, then work. If you notice you have lost focus, press Ctrl+Shift+L. Nothing will prompt you while you are focused. Click Stop, or press Ctrl+Shift+F, when the session ends. The camera light in the small window is red while the camera is on.
 
 The nightly output file is:
 C:\Users\josen\Josenfile\Jarvis\focus-vision.json
 
-Clips, if a look-away, phone, or empty desk is saved, go to:
-C:\Users\josen\Josenfile\FocusCam\clips
+The full session video, with no audio, goes to:
+C:\Users\josen\Josenfile\FocusCam\videos\<YYYY-MM-DD>\<session_id>.mp4
 
 More detail is in README.md.

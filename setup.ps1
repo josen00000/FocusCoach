@@ -58,7 +58,7 @@ if (-not (Test-Path $venvPython)) {
 
 if (-not (Test-Path (Join-Path $Root "config.json"))) {
     Copy-Item (Join-Path $Root "config.default.json") (Join-Path $Root "config.json")
-    Write-Host "Wrote config.json with the default Jarvis and clip folders."
+    Write-Host "Wrote config.json with the default Jarvis, video, and clip folders."
 }
 
 $desktop = [Environment]::GetFolderPath("Desktop")

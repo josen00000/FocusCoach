@@ -12,11 +12,7 @@ MOD_CONTROL = 0x0002
 MOD_SHIFT = 0x0004
 MOD_WIN = 0x0008
 
-VK = {
-    "f": 0x46,
-    "y": 0x59,
-    "n": 0x4E,
-}
+VK = {chr(code).lower(): code for code in range(0x41, 0x5B)}
 
 
 def parse_hotkey(spec: str) -> tuple[int, int] | None:
