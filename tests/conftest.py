@@ -5,27 +5,23 @@ from copy import deepcopy
 import pytest
 
 from focuscam.config import load_config
-from focuscam.types import Calibration, Observation
+from focuscam.types import Observation
 
 
 @pytest.fixture
 def cfg():
     config = load_config()
     config = deepcopy(config)
-    config["state_hold_seconds"] = 2.5
     config["away_hold_seconds"] = 7.0
-    config["blink_ignore_seconds"] = 1.0
-    config["looking_away_clip_min_seconds"] = 20
-    config["clip_before_seconds"] = 10
-    config["clip_after_seconds"] = 20
-    config["save_clips"] = False
-    config["lost_focus_debounce_seconds"] = 3
+    config["present_hold_seconds"] = 2.5
+    config["label_debounce_seconds"] = 3
+    config["feature_window_seconds"] = 10
     return config
 
 
 @pytest.fixture
 def calibration():
-    return Calibration(yaw=0.0, pitch=0.0, roll=0.0, gaze_x=0.0, gaze_y=0.0, calibrated_at="2026-12-31T09:00:00.000-06:00")
+    return None
 
 
 def obs(t: float, **kwargs) -> Observation:

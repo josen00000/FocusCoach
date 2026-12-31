@@ -8,20 +8,19 @@ import tempfile
 from pathlib import Path
 from typing import Any
 
-from focuscam.constants import FORBIDDEN_WRITE_NAMES, STATES
+from focuscam.constants import FORBIDDEN_WRITE_NAMES, LABEL_TYPES, PRESENCE_STATES
 from focuscam.timeutil import parse_iso
 
 SESSION_KEYS = (
     "session_id",
     "started_at",
     "ended_at",
-    "calibration",
-    "timeline",
-    "windows",
-    "clips",
-    "labels",
-    "camera_errors",
     "video",
+    "presence",
+    "labels",
+    "distracting_app_spans",
+    "aw_status",
+    "camera_errors",
 )
 
 VIDEO_KEYS = (
@@ -34,12 +33,15 @@ VIDEO_KEYS = (
     "frame_count",
 )
 
-WINDOW_FEATURE_KEYS = (
-    "head_movement_rate",
-    "blink_rate",
-    "gaze_jump_count",
-    "fidget_motion_energy",
-    "seconds_per_state",
+FORBIDDEN_SESSION_KEYS = (
+    "windows",
+    "timeline",
+    "calibration",
+    "clips",
+    "features",
+    "window_title",
+    "app",
+    "title",
 )
 
 
@@ -125,80 +127,50 @@ def _check_timestamp(value: Any, field: str, allow_null: bool = False) -> None:
         raise SchemaError(f"{field} is not a valid ISO timestamp: {value}") from exc
 
 
-def _check_nullable_number(value: Any, field: str) -> None:
-    if value is None:
-        return
-    _require(isinstance(value, (int, float)) and not isinstance(value, bool), f"{field} must be a number or null")
+def _contains_sensitive_text(session: dict[str, Any]) -> bool:
+    blob = json.dumps(session)
+    return '"title"' in blob or '"app"' in blob
 
 
 def validate_session(session: dict[str, Any]) -> None:
     _require(isinstance(session, dict), "session must be an object")
     for key in SESSION_KEYS:
         _require(key in session, f"session missing {key}")
+    for key in FORBIDDEN_SESSION_KEYS:
+        _require(key not in session, f"session must not include {key}")
     _require(isinstance(session["session_id"], str) and session["session_id"], "session_id must be a non-empty string")
     _check_timestamp(session["started_at"], "started_at")
     _check_timestamp(session["ended_at"], "ended_at", allow_null=True)
 
-    calibration = session["calibration"]
-    _require(isinstance(calibration, dict), "calibration must be an object")
-    for angle in ("yaw", "pitch", "roll", "gaze_x", "gaze_y"):
-        _require(angle in calibration, f"calibration missing {angle}")
-        _check_nullable_number(calibration[angle], f"calibration.{angle}")
-
-    _require(isinstance(session["timeline"], list), "timeline must be a list")
-    for index, item in enumerate(session["timeline"]):
-        _require(isinstance(item, dict), f"timeline[{index}] must be an object")
-        _check_timestamp(item.get("start"), f"timeline[{index}].start")
-        _check_timestamp(item.get("end"), f"timeline[{index}].end")
-        _require(item.get("state") in STATES, f"timeline[{index}].state is invalid")
-
-    _require(isinstance(session["windows"], list), "windows must be a list")
-    for index, window in enumerate(session["windows"]):
-        _require(isinstance(window, dict), f"windows[{index}] must be an object")
-        _check_timestamp(window.get("start"), f"windows[{index}].start")
-        _check_timestamp(window.get("end"), f"windows[{index}].end")
-        for key in WINDOW_FEATURE_KEYS:
-            _require(key in window, f"windows[{index}] missing {key}")
-        for key in ("head_movement_rate", "blink_rate", "gaze_jump_count", "fidget_motion_energy"):
-            _check_nullable_number(window[key], f"windows[{index}].{key}")
-        seconds = window["seconds_per_state"]
-        if seconds is None:
-            continue
-        _require(isinstance(seconds, dict), f"windows[{index}].seconds_per_state must be an object or null")
-        for state in STATES:
-            _require(state in seconds, f"windows[{index}].seconds_per_state missing {state}")
-            _check_nullable_number(seconds[state], f"windows[{index}].seconds_per_state.{state}")
-
-    _require(isinstance(session["clips"], list), "clips must be a list")
-    for index, clip in enumerate(session["clips"]):
-        _require(isinstance(clip, dict), f"clips[{index}] must be an object")
-        _check_timestamp(clip.get("start"), f"clips[{index}].start")
-        _check_timestamp(clip.get("end"), f"clips[{index}].end")
-        _require(clip.get("trigger_state") in STATES, f"clips[{index}].trigger_state is invalid")
-        file_value = clip.get("file")
-        _require(
-            file_value is None or (isinstance(file_value, str) and file_value),
-            f"clips[{index}].file must be a path or null",
-        )
+    _require(isinstance(session["presence"], list), "presence must be a list")
+    for index, item in enumerate(session["presence"]):
+        _require(isinstance(item, dict), f"presence[{index}] must be an object")
+        _check_timestamp(item.get("start"), f"presence[{index}].start")
+        _check_timestamp(item.get("end"), f"presence[{index}].end")
+        _require(item.get("state") in PRESENCE_STATES, f"presence[{index}].state is invalid")
 
     _require(isinstance(session["labels"], list), "labels must be a list")
     for index, label in enumerate(session["labels"]):
         _require(isinstance(label, dict), f"labels[{index}] must be an object")
-        if label.get("type") == "lost_focus":
-            _check_timestamp(label.get("t"), f"labels[{index}].t")
-            _check_nullable_number(label.get("video_offset_seconds"), f"labels[{index}].video_offset_seconds")
-            _require(
-                isinstance(label.get("video_offset_seconds"), (int, float))
-                and not isinstance(label.get("video_offset_seconds"), bool),
-                f"labels[{index}].video_offset_seconds must be a number",
-            )
-            _require(label.get("state_at_press") in STATES, f"labels[{index}].state_at_press is invalid")
-            continue
-        _check_timestamp(label.get("at"), f"labels[{index}].at")
-        _require(isinstance(label.get("focused"), bool), f"labels[{index}].focused must be true or false")
-        _require(isinstance(label.get("source"), str) and label["source"], f"labels[{index}].source must be a string")
+        _require(label.get("type") in LABEL_TYPES, f"labels[{index}].type is invalid")
+        _check_timestamp(label.get("t"), f"labels[{index}].t")
+        _require(
+            isinstance(label.get("video_offset_seconds"), (int, float))
+            and not isinstance(label.get("video_offset_seconds"), bool),
+            f"labels[{index}].video_offset_seconds must be a number",
+        )
 
+    _require(isinstance(session["distracting_app_spans"], list), "distracting_app_spans must be a list")
+    for index, span in enumerate(session["distracting_app_spans"]):
+        _require(isinstance(span, dict), f"distracting_app_spans[{index}] must be an object")
+        _check_timestamp(span.get("start"), f"distracting_app_spans[{index}].start")
+        _check_timestamp(span.get("end"), f"distracting_app_spans[{index}].end")
+        _require(isinstance(span.get("category"), str) and span["category"], f"distracting_app_spans[{index}].category must be a string")
+        _require("title" not in span and "app" not in span, f"distracting_app_spans[{index}] must not include titles or app names")
+
+    _require(isinstance(session["aw_status"], str) and session["aw_status"], "aw_status must be a string")
     _require(isinstance(session["camera_errors"], list), "camera_errors must be a list")
+    _require(not _contains_sensitive_text(session), "focus-vision.json must not include window titles or app names")
 
     video = session["video"]
     if video is None:
@@ -222,17 +194,3 @@ def validate_document(document: dict[str, Any]) -> None:
     _require(isinstance(document.get("sessions"), list), "sessions must be a list")
     for session in document["sessions"]:
         validate_session(session)
-
-
-def missing_feature_window(start: str, end: str, window_seconds: int) -> dict[str, Any]:
-    """A window with no usable samples. Features are null, never 0."""
-    return {
-        "start": start,
-        "end": end,
-        "window_seconds": window_seconds,
-        "head_movement_rate": None,
-        "blink_rate": None,
-        "gaze_jump_count": None,
-        "fidget_motion_energy": None,
-        "seconds_per_state": None,
-    }

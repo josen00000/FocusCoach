@@ -57,6 +57,7 @@ def apply_dev_paths(cfg: dict[str, Any]) -> dict[str, Any]:
         "sessions_path": data / "Jarvis" / "focus-sessions.json",
         "clips_dir": data / "FocusCam" / "clips",
         "videos_dir": data / "FocusCam" / "videos",
+        "data_dir": data / "FocusCam" / "data",
     }
     for key, fallback in mapping.items():
         current = str(cfg.get(key, ""))

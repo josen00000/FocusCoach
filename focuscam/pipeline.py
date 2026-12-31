@@ -7,16 +7,14 @@ import queue
 import threading
 import time
 import uuid
-from collections import deque
 from datetime import datetime
+from pathlib import Path
 from typing import Any, Callable
 
-import cv2
-
-from focuscam.calibrate import Calibrator
+from focuscam.activitywatch import fetch_session_activity, write_aw_json
 from focuscam.camera import Camera
-from focuscam.clips import clip_day_dir, clip_filename, enforce_retention, write_mp4
 from focuscam.detect import DetectorBundle, models_ready
+from focuscam.features import aw_path, features_path, write_features_jsonl
 from focuscam.output import append_session, validate_session
 from focuscam.recorder import SessionRecorder
 from focuscam.sessions import load_jarvis_sessions, match_jarvis_session
@@ -40,9 +38,9 @@ class SessionController:
         self.status_cb = status_cb or (lambda _status: None)
         self._thread: threading.Thread | None = None
         self._stop = threading.Event()
-        self._lost_focus = queue.Queue()
+        self._labels: queue.Queue[str] = queue.Queue()
         self.running = False
-        self.current_state = "unknown"
+        self.current_state = "present"
         self.camera_on = False
         self.disk_warning: str | None = None
 
@@ -52,17 +50,14 @@ class SessionController:
         planned_minutes: float | None = None,
         source: str = "manual",
     ) -> None:
+        del planned_minutes, source
         if self.running:
             return
         self._stop.clear()
         self.running = True
         self._thread = threading.Thread(
             target=self._run,
-            kwargs={
-                "session_id": session_id,
-                "planned_minutes": planned_minutes or float(self.cfg.get("planned_minutes_default", 45)),
-                "source": source,
-            },
+            kwargs={"session_id": session_id},
             name="focuscam-session",
             daemon=True,
         )
@@ -75,9 +70,16 @@ class SessionController:
         self.running = False
         self.camera_on = False
 
-    def mark_lost_focus(self) -> None:
+    def mark_focus_start(self) -> None:
         if self.running:
-            self._lost_focus.put(time.monotonic())
+            self._labels.put("focus_start")
+
+    def mark_slipped(self) -> None:
+        if self.running:
+            self._labels.put("slipped")
+
+    def mark_lost_focus(self) -> None:
+        self.mark_slipped()
 
     def _emit(self, **payload: Any) -> None:
         payload.setdefault("camera_on", self.camera_on)
@@ -86,8 +88,7 @@ class SessionController:
         payload.setdefault("disk_warning", self.disk_warning)
         self.status_cb(payload)
 
-    def _run(self, session_id: str | None, planned_minutes: float, source: str) -> None:
-        del planned_minutes, source
+    def _run(self, session_id: str | None) -> None:
         tz_name = self.cfg.get("timezone", "America/Chicago")
         started_at = now(tz_name)
         own_id = session_id or f"focuscam-{uuid.uuid4().hex[:12]}"
@@ -95,7 +96,6 @@ class SessionController:
         camera = None
         detectors = None
         writer_box: list[SessionVideoWriter | None] = [None]
-        frames: deque[tuple[float, Any]] = deque()
         try:
             if not models_ready(self.cfg):
                 raise RuntimeError("Models are missing. Run setup again so the models folder is filled.")
@@ -107,16 +107,8 @@ class SessionController:
             )
             detectors = DetectorBundle(self.cfg)
             self.camera_on = True
-            self._emit(phase="calibrating", message="Look at the center of the screen")
-            self._calibrate_and_track(
-                camera,
-                detectors,
-                recorder,
-                frames,
-                started_at,
-                own_id,
-                writer_box,
-            )
+            self._emit(phase="tracking", message="Collecting session data")
+            self._track(camera, detectors, recorder, started_at, own_id, writer_box)
         except Exception as exc:
             recorder.add_camera_error(recorder.last_t or 0.0, str(exc))
             self._emit(phase="error", message=str(exc))
@@ -144,11 +136,9 @@ class SessionController:
             self.camera_on = False
             ended_at = now(tz_name)
             session = recorder.finish(ended_at, recorder.last_t)
-            self._save_pending_clips(recorder, frames, started_at)
-            session["clips"] = recorder.clip_rows
             session["labels"] = recorder.labels
             session["video"] = recorder.video
-            self._match_and_write(session)
+            self._write_local_and_summary(session, recorder, started_at)
             self.running = False
             self._emit(phase="idle", message="Session saved", camera_on=False, running=False)
 
@@ -197,43 +187,42 @@ class SessionController:
             LOGGER.warning("Session video recording failed: %s", exc)
             return None
 
-    def _drain_lost_focus(self, recorder: SessionRecorder, t: float) -> bool:
-        marked = False
+    def _drain_labels(self, recorder: SessionRecorder, t: float) -> str | None:
+        message = None
         while True:
             try:
-                self._lost_focus.get_nowait()
+                label_type = self._labels.get_nowait()
             except queue.Empty:
                 break
-            label = recorder.add_lost_focus(t)
+            label = recorder.add_label(t, label_type)
             if label:
-                marked = True
-                self._emit(phase="lost_focus", message="Lost focus marked")
-        return marked
+                message = "Focus start marked" if label_type == "focus_start" else "Slip marked"
+                phase = "focus_start" if label_type == "focus_start" else "slipped"
+                self._emit(phase=phase, message=message)
+        return message
 
-    def _calibrate_and_track(
+    def _track(
         self,
         camera,
         detectors,
         recorder,
-        frames,
         started_at: datetime,
         session_id: str,
         writer_box: list[SessionVideoWriter | None],
     ) -> None:
-        calibrator = Calibrator(float(self.cfg["calibration_seconds"]), self.cfg.get("timezone", "America/Chicago"))
         face_interval = 1.0 / float(self.cfg["face_fps"])
         object_interval = 1.0 / float(self.cfg["object_fps"])
+        pose_interval = 1.0 / float(self.cfg.get("pose_fps", 2))
+        hand_interval = 1.0 / float(self.cfg.get("hand_fps", 2))
         capture_interval = 1.0 / float(self.cfg["capture_fps"])
-        clip_keep = float(self.cfg["clip_before_seconds"]) + float(self.cfg["clip_after_seconds"]) + 2.0
-        save_clips = bool(self.cfg.get("save_clips", False))
         t0 = time.monotonic()
-        calibrator.start(0.0)
         last_face = -999.0
         last_objects = -999.0
+        last_pose = -999.0
+        last_hands = -999.0
         last_timestamp_ms = -1
         last_disk_check = -999.0
         previous: Observation | None = None
-        calibrated = False
         writer: SessionVideoWriter | None = None
         video_attempted = False
 
@@ -245,7 +234,7 @@ class SessionController:
                 obs = Observation(t=t, camera_ok=False)
                 recorder.add_observation(obs)
                 self.current_state = recorder.last_state
-                self._drain_lost_focus(recorder, t)
+                self._drain_labels(recorder, t)
                 self._emit(phase="tracking", message="Camera frame missing")
                 time.sleep(capture_interval)
                 continue
@@ -277,15 +266,6 @@ class SessionController:
                 last_disk_check = t
 
             motion = camera.motion_energy(frame)
-            if save_clips:
-                small = cv2.resize(
-                    frame,
-                    (int(self.cfg["clip_width"]), int(self.cfg["clip_height"])),
-                )
-                frames.append((t, small))
-                while frames and t - frames[0][0] > clip_keep:
-                    frames.popleft()
-
             timestamp_ms = int(t * 1000)
             if timestamp_ms <= last_timestamp_ms:
                 timestamp_ms = last_timestamp_ms + 1
@@ -293,6 +273,8 @@ class SessionController:
 
             run_face = (t - last_face) >= face_interval
             run_objects = (t - last_objects) >= object_interval
+            run_pose = (t - last_pose) >= pose_interval
+            run_hands = (t - last_hands) >= hand_interval
             obs = detectors.observe(
                 frame,
                 t,
@@ -301,29 +283,22 @@ class SessionController:
                 run_objects=run_objects,
                 motion_energy=motion,
                 previous=previous,
+                run_pose=run_pose,
+                run_hands=run_hands,
             )
             if run_face:
                 last_face = t
             if run_objects:
                 last_objects = t
+            if run_pose:
+                last_pose = t
+            if run_hands:
+                last_hands = t
             previous = obs
-
-            if not calibrated:
-                calibrator.add(obs)
-                self._drain_lost_focus(recorder, t)
-                self._emit(phase="calibrating", message="Look at the center of the screen")
-                if calibrator.done(t):
-                    recorder.set_calibration(calibrator.result(now(self.cfg.get("timezone", "America/Chicago"))))
-                    calibrated = True
-                    self._emit(phase="tracking", message="Calibration saved")
-                elapsed = time.monotonic() - loop_started
-                time.sleep(max(0.0, capture_interval - elapsed))
-                continue
 
             state = recorder.add_observation(obs)
             self.current_state = state
-            self._flush_ready_clips(recorder, frames)
-            marked = self._drain_lost_focus(recorder, t)
+            marked = self._drain_labels(recorder, t)
             if not marked:
                 message = state
                 if self.disk_warning:
@@ -333,43 +308,31 @@ class SessionController:
             elapsed = time.monotonic() - loop_started
             time.sleep(max(0.0, capture_interval - elapsed))
 
-        if not calibrated:
-            recorder.set_calibration(calibrator.result(now(self.cfg.get("timezone", "America/Chicago"))))
         writer_box[0] = writer
 
-    def _flush_ready_clips(self, recorder: SessionRecorder, frames: deque) -> None:
-        ready = list(recorder.clip_jobs)
-        recorder.clip_jobs.clear()
-        save_clips = bool(self.cfg.get("save_clips", False))
-        for job in ready:
-            path = self._write_clip(job, frames) if save_clips else None
-            recorder.add_saved_clip(job, path)
+    def _rename_local(self, path: Path, new_session_id: str) -> Path:
+        if not path.exists():
+            return path
+        target = path.with_name(path.name.replace(path.name.split(".")[0], new_session_id, 1))
+        # Filenames are <session_id>.features.jsonl or <session_id>.aw.json
+        suffix = ".features.jsonl" if path.name.endswith(".features.jsonl") else ".aw.json"
+        target = path.with_name(f"{new_session_id}{suffix}")
+        if path != target:
+            path.replace(target)
+        return target
 
-    def _save_pending_clips(self, recorder: SessionRecorder, frames: deque, started_at: datetime) -> None:
-        del started_at
-        self._flush_ready_clips(recorder, frames)
+    def _write_local_and_summary(self, session: dict[str, Any], recorder: SessionRecorder, started_at: datetime) -> None:
+        data_root = self.cfg["data_dir"]
+        session_id = session["session_id"]
+        feat_file = features_path(data_root, started_at, session_id)
+        write_features_jsonl(feat_file, recorder.window_rows)
 
-    def _write_clip(self, job, frames: deque) -> str | None:
-        selected = [frame for t, frame in frames if job.start_t <= t <= job.end_t]
-        if not selected:
-            return None
-        when = now(self.cfg.get("timezone", "America/Chicago"))
-        folder = clip_day_dir(self.cfg["clips_dir"], when)
-        path = folder / clip_filename(when, job.trigger_state)
-        write_mp4(
-            path,
-            selected,
-            fps=float(self.cfg.get("clip_fps", 8)),
-            size=(int(self.cfg["clip_width"]), int(self.cfg["clip_height"])),
-        )
-        enforce_retention(
-            self.cfg["clips_dir"],
-            float(self.cfg["clip_retention_days"]),
-            float(self.cfg["clip_disk_cap_gb"]),
-        )
-        return str(path)
+        aw_payload = fetch_session_activity(self.cfg, session["started_at"], session["ended_at"])
+        session["aw_status"] = aw_payload["aw_status"]
+        session["distracting_app_spans"] = aw_payload.get("distracting_app_spans") or []
+        aw_file = aw_path(data_root, started_at, session_id)
+        write_aw_json(aw_file, aw_payload)
 
-    def _match_and_write(self, session: dict[str, Any]) -> None:
         if session.get("ended_at"):
             matched = match_jarvis_session(
                 session["started_at"],
@@ -379,5 +342,7 @@ class SessionController:
             if matched:
                 session["session_id"] = matched
                 session["video"] = rename_session_video(session.get("video"), matched)
+                self._rename_local(feat_file, matched)
+                self._rename_local(aw_file, matched)
         validate_session(session)
         append_session(self.cfg["output_path"], session)

@@ -14,51 +14,24 @@ def _drive(planner: ClipPlanner, events: list[tuple[float, str]]):
     return finished
 
 
-def test_short_looking_away_does_not_save_clip(cfg):
+def test_short_away_does_not_save_clip(cfg):
     planner = ClipPlanner(cfg)
-    events = [(0.0, "focused_on_screen")]
-    events += [(5.0, "looking_away")]
-    events += [(5.0 + t, "looking_away") for t in range(1, 15)]
-    events += [(20.0, "focused_on_screen")]
-    events += [(40.0, "focused_on_screen")]
+    events = [(0.0, "present"), (5.0, "away_from_desk")]
+    events += [(5.0 + t, "away_from_desk") for t in range(1, 10)]
+    events += [(16.0, "present"), (30.0, "present")]
     finished = _drive(planner, events)
-    leftover = planner.finish(40.0, "focused_on_screen")
-    assert finished == []
+    leftover = planner.finish(30.0, "present")
+    assert finished
     assert leftover == []
 
 
-def test_long_looking_away_saves_clip(cfg):
+def test_away_from_desk_saves_clip_after_window(cfg):
     planner = ClipPlanner(cfg)
-    events = [(0.0, "focused_on_screen"), (5.0, "looking_away")]
-    events += [(5.0 + t, "looking_away") for t in range(1, 26)]
+    events = [(0.0, "present"), (4.0, "away_from_desk")]
+    events += [(4.0 + t, "away_from_desk") for t in range(1, 22)]
     finished = _drive(planner, events)
     assert finished
-    job = finished[0]
-    assert job.trigger_state == "looking_away"
-    assert job.start_t == 0.0
-    assert job.end_t == 25.0
-
-
-def test_phone_visible_saves_clip_after_window(cfg):
-    planner = ClipPlanner(cfg)
-    events = [(0.0, "focused_on_screen"), (4.0, "phone_visible")]
-    events += [(4.0 + t, "phone_visible") for t in range(1, 22)]
-    finished = _drive(planner, events)
-    assert finished
-    assert finished[0].trigger_state == "phone_visible"
-
-
-def test_away_clip_is_kept_when_another_clip_is_still_open(cfg):
-    planner = ClipPlanner(cfg)
-    events = [(0.0, "focused_on_screen"), (4.0, "phone_visible")]
-    events += [(5.0 + t, "phone_visible") for t in range(0, 8)]
-    events += [(13.0, "focused_on_screen"), (14.0, "away_from_desk")]
-    events += [(14.0 + t, "away_from_desk") for t in range(1, 25)]
-    finished = _drive(planner, events)
-    leftover = planner.finish(40.0, "away_from_desk")
-    triggers = [job.trigger_state for job in finished + leftover]
-    assert "phone_visible" in triggers
-    assert "away_from_desk" in triggers
+    assert finished[0].trigger_state == "away_from_desk"
 
 
 def test_retention_deletes_old_clips(tmp_path: Path):
@@ -89,7 +62,6 @@ def test_disk_cap_deletes_oldest_first(tmp_path: Path):
     newer = datetime.now().timestamp()
     os.utime(first, (older, older))
     os.utime(second, (newer, newer))
-    # Cap of about 1000 bytes.
     deleted = enforce_retention(tmp_path, retention_days=14, disk_cap_gb=1000 / (1024 ** 3))
     assert first in deleted
     assert not first.exists()

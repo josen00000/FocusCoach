@@ -24,14 +24,14 @@ class FocusCamApp:
         self.root.title("FocusCam")
         self.root.attributes("-topmost", True)
         self.root.resizable(False, False)
-        self.root.geometry("340x180")
+        self.root.geometry("360x180")
 
         self.indicator = tk.Canvas(self.root, width=18, height=18, highlightthickness=0)
         self.indicator.grid(row=0, column=0, padx=10, pady=10, sticky="w")
         self.dot = self.indicator.create_oval(2, 2, 16, 16, fill="#666666", outline="")
 
         self.status = tk.StringVar(value="Camera off. Start a session when you sit down.")
-        ttk.Label(self.root, textvariable=self.status, wraplength=290).grid(
+        ttk.Label(self.root, textvariable=self.status, wraplength=310).grid(
             row=0, column=1, padx=8, pady=10, sticky="w"
         )
 
@@ -41,23 +41,25 @@ class FocusCamApp:
         ttk.Button(buttons, text="Stop", command=self.stop_manual).pack(side="left", padx=6)
 
         self.notice = tk.StringVar(value="")
-        ttk.Label(self.root, textvariable=self.notice, wraplength=310).grid(
+        ttk.Label(self.root, textvariable=self.notice, wraplength=330).grid(
             row=2, column=0, columnspan=2, padx=8, pady=2
         )
 
         hint = (
             f"Hotkeys: {cfg.get('hotkey_toggle')} start/stop, "
-            f"{cfg.get('hotkey_lost_focus')} lost focus"
+            f"{cfg.get('hotkey_focus_start')} start focusing, "
+            f"{cfg.get('hotkey_slipped')} slipped"
         )
-        ttk.Label(self.root, text=hint, wraplength=310).grid(row=3, column=0, columnspan=2, padx=8, pady=8)
+        ttk.Label(self.root, text=hint, wraplength=330).grid(row=3, column=0, columnspan=2, padx=8, pady=8)
 
         bindings = {
             str(cfg.get("hotkey_toggle")): self.toggle,
-            str(cfg.get("hotkey_lost_focus")): self.mark_lost_focus,
+            str(cfg.get("hotkey_focus_start")): self.mark_focus_start,
+            str(cfg.get("hotkey_slipped")): self.mark_slipped,
         }
-        alias = cfg.get("hotkey_lost_focus_alias")
+        alias = cfg.get("hotkey_slipped_alias")
         if alias:
-            bindings[str(alias)] = self.mark_lost_focus
+            bindings[str(alias)] = self.mark_slipped
         self.hotkeys = HotkeyListener(bindings)
         self.root.protocol("WM_DELETE_WINDOW", self.on_close)
         self.root.after(200, self._tick)
@@ -75,8 +77,11 @@ class FocusCamApp:
         else:
             self.start_manual()
 
-    def mark_lost_focus(self) -> None:
-        self.controller.mark_lost_focus()
+    def mark_focus_start(self) -> None:
+        self.controller.mark_focus_start()
+
+    def mark_slipped(self) -> None:
+        self.controller.mark_slipped()
 
     def _set_camera_dot(self, on: bool) -> None:
         self.indicator.itemconfigure(self.dot, fill="#d32f2f" if on else "#666666")
@@ -105,13 +110,16 @@ class FocusCamApp:
             self._set_camera_dot(camera_on)
             phase = status.get("phase", "")
             message = status.get("message", "")
-            state = status.get("state", "unknown")
+            state = status.get("state", "present")
             disk_warning = status.get("disk_warning") or disk_warning
-            if phase == "lost_focus":
-                self.notice.set("Lost focus marked")
+            if phase == "focus_start":
+                self.notice.set("Focus start marked")
+                self.confirm_until = time.monotonic() + 2.0
+            elif phase == "slipped":
+                self.notice.set("Slip marked")
                 self.confirm_until = time.monotonic() + 2.0
             if camera_on:
-                self.status.set(f"Camera on · {phase} · {state}. {message}")
+                self.status.set(f"Camera on · {state}. {message}")
             else:
                 self.status.set(message or "Camera off.")
 

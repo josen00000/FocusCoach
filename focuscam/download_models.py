@@ -11,8 +11,12 @@ from focuscam.config import load_config, repo_root
 from focuscam.constants import (
     FACE_MODEL_NAME,
     FACE_MODEL_URL,
+    HAND_MODEL_NAME,
+    HAND_MODEL_URL,
     OBJECT_MODEL_NAME,
     OBJECT_MODEL_URL,
+    POSE_MODEL_NAME,
+    POSE_MODEL_URL,
     YOLO_MODEL_NAME,
     YOLO_MODEL_URL,
 )
@@ -39,6 +43,8 @@ def main(argv: list[str] | None = None) -> int:
     models_dir = Path(cfg["models_dir"])
     download(FACE_MODEL_URL, models_dir / FACE_MODEL_NAME)
     download(OBJECT_MODEL_URL, models_dir / OBJECT_MODEL_NAME)
+    download(POSE_MODEL_URL, models_dir / POSE_MODEL_NAME)
+    download(HAND_MODEL_URL, models_dir / HAND_MODEL_NAME)
     if args.yolo:
         download(YOLO_MODEL_URL, models_dir / YOLO_MODEL_NAME)
     print(f"Models are in {models_dir}")

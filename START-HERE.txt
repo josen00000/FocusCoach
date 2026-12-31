@@ -1,5 +1,5 @@
-FocusCam phase 1
-================
+FocusCam data collection
+========================
 
 This folder is the Windows copy of FocusCam. Follow these five steps.
 
@@ -8,22 +8,26 @@ This folder is the Windows copy of FocusCam. Follow these five steps.
 2. Double-click setup.bat.
    Windows may show a SmartScreen warning that says "Windows protected your PC" because this file is not from the Microsoft Store. Click More info, then click Run anyway.
    If a blue or black window asks whether to allow the script, choose Yes or Run.
-   Setup installs Python if needed, downloads the camera models once, and puts a FocusCam shortcut on the desktop. Leave the window open until it says Setup finished.
+   Setup installs Python if needed, downloads the face, object, pose, and hand models once, and puts a FocusCam shortcut on the desktop. Leave the window open until it says Setup finished.
 
-3. Open the FocusCam folder and double-click run.bat after typing nothing, or open Command Prompt in that folder and run:
+3. Open the FocusCam folder and run:
    run.bat --self-test
    This check does not need the webcam. It should end with "Self-test passed".
 
 4. For a first real camera check, run:
    run.bat --demo
-   Follow the on-screen prompts: look at the screen, look away, hold up a phone, leave the chair, close your eyes, then press Ctrl+Shift+L once. The camera turns on only for this demo.
+   Sit, press Ctrl+Shift+S, leave the chair, come back, then press Ctrl+Shift+L. The camera turns on only for this demo.
 
-5. For daily use, double-click the FocusCam shortcut on the desktop. Click Start, look at the center of the screen for about 5 seconds, then work. If you notice you have lost focus, press Ctrl+Shift+L. Nothing will prompt you while you are focused. Click Stop, or press Ctrl+Shift+F, when the session ends. The camera light in the small window is red while the camera is on.
+5. For daily use, double-click the FocusCam shortcut. Click Start when you sit down. Press Ctrl+Shift+S when you start focusing. Press Ctrl+Shift+L if you slip. Click Stop, or press Ctrl+Shift+F, when the session ends.
 
-The nightly output file is:
+Jarvis summary file:
 C:\Users\josen\Josenfile\Jarvis\focus-vision.json
 
-The full session video, with no audio, goes to:
+Local training files:
+C:\Users\josen\Josenfile\FocusCam\data\<YYYY-MM-DD>\<session_id>.features.jsonl
+C:\Users\josen\Josenfile\FocusCam\data\<YYYY-MM-DD>\<session_id>.aw.json
+
+Session video:
 C:\Users\josen\Josenfile\FocusCam\videos\<YYYY-MM-DD>\<session_id>.mp4
 
 More detail is in README.md.
