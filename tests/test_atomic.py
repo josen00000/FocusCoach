@@ -26,7 +26,7 @@ def test_atomic_write_replaces_previous_complete_file(tmp_path: Path):
 
 
 def test_never_writes_jarvis_owned_files(tmp_path: Path):
-    for name in ("focus-sessions.json", "habit-checkins.json", "habit-status.js"):
+    for name in ("focus-sessions.json", "habit-checkins.json", "habit-status.js", "focus-active.json", "focus-marks.jsonl"):
         with pytest.raises(PermissionError):
             atomic_write_json(tmp_path / name, {"nope": True})
         assert not (tmp_path / name).exists()

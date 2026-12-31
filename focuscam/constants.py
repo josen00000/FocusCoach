@@ -12,13 +12,16 @@ STATES = PRESENCE_STATES
 
 CLIP_TRIGGER_STATES = ("away_from_desk",)
 
-LABEL_TYPES = ("focus_start", "slipped")
+LABEL_TYPES = ("focus_start", "slipped", "back_to_focus")
+LABEL_SOURCES = ("session_start", "jarvis", "hotkey")
 
 FORBIDDEN_WRITE_NAMES = frozenset(
     {
         "focus-sessions.json",
         "habit-checkins.json",
         "habit-status.js",
+        "focus-active.json",
+        "focus-marks.jsonl",
     }
 )
 

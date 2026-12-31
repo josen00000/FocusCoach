@@ -3,31 +3,28 @@ FocusCam data collection
 
 This folder is the Windows copy of FocusCam. Follow these five steps.
 
-1. Clone or copy this folder onto the PC, for example to Documents\FocusCam. Keep all the files together.
+1. Clone or copy this folder onto the PC. Keep all the files together.
 
 2. Double-click setup.bat.
-   Windows may show a SmartScreen warning that says "Windows protected your PC" because this file is not from the Microsoft Store. Click More info, then click Run anyway.
-   If a blue or black window asks whether to allow the script, choose Yes or Run.
-   Setup installs Python if needed, downloads the face, object, pose, and hand models once, and puts a FocusCam shortcut on the desktop. Leave the window open until it says Setup finished.
+   Windows may show a SmartScreen warning. Click More info, then Run anyway.
+   Setup installs Python if needed, downloads the models, and puts FocusCam on the desktop and in Startup.
 
-3. Open the FocusCam folder and run:
+3. Run:
    run.bat --self-test
-   This check does not need the webcam. It should end with "Self-test passed".
+   It should end with "Self-test passed".
 
-4. For a first real camera check, run:
+4. For a first camera check, run:
    run.bat --demo
-   Sit, press Ctrl+Shift+S, leave the chair, come back, then press Ctrl+Shift+L. The camera turns on only for this demo.
+   Sit, leave the chair, come back, press Ctrl+Shift+L, then Ctrl+Shift+B.
 
-5. For daily use, double-click the FocusCam shortcut. Click Start when you sit down. Press Ctrl+Shift+S when you start focusing. Press Ctrl+Shift+L if you slip. Click Stop, or press Ctrl+Shift+F, when the session ends.
+5. For daily use, leave FocusCam running in the background. Start the 45-minute session from the Jarvis home page. FocusCam turns the camera on when Jarvis writes focus-active.json, and stops when that file is deleted or set to {"active": false}.
+   Ctrl+Shift+L marks slipped. Ctrl+Shift+B marks back to focus. Ctrl+Shift+F still starts or stops manually.
 
-Jarvis summary file:
+Jarvis files FocusCam only reads:
+C:\Users\josen\Josenfile\Jarvis\focus-active.json
+C:\Users\josen\Josenfile\Jarvis\focus-marks.jsonl
+
+Jarvis summary:
 C:\Users\josen\Josenfile\Jarvis\focus-vision.json
 
-Local training files:
-C:\Users\josen\Josenfile\FocusCam\data\<YYYY-MM-DD>\<session_id>.features.jsonl
-C:\Users\josen\Josenfile\FocusCam\data\<YYYY-MM-DD>\<session_id>.aw.json
-
-Session video:
-C:\Users\josen\Josenfile\FocusCam\videos\<YYYY-MM-DD>\<session_id>.mp4
-
-More detail is in README.md.
+See docs\JARVIS-INTEGRATION.md and README.md.

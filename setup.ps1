@@ -67,13 +67,23 @@ $shell = New-Object -ComObject WScript.Shell
 $shortcut = $shell.CreateShortcut($shortcutPath)
 $shortcut.TargetPath = Join-Path $Root "run.bat"
 $shortcut.WorkingDirectory = $Root
-$shortcut.WindowStyle = 1
-$shortcut.Description = "FocusCam webcam focus tracker"
+$shortcut.WindowStyle = 7
+$shortcut.Description = "FocusCam background watcher"
 $shortcut.Save()
+
+$startup = [Environment]::GetFolderPath("Startup")
+$startupShortcut = Join-Path $startup "FocusCam.lnk"
+$startupLink = $shell.CreateShortcut($startupShortcut)
+$startupLink.TargetPath = Join-Path $Root "run.bat"
+$startupLink.WorkingDirectory = $Root
+$startupLink.WindowStyle = 7
+$startupLink.Description = "FocusCam background watcher"
+$startupLink.Save()
 
 Write-Host ""
 Write-Host "Setup finished."
-Write-Host "A FocusCam shortcut is on the desktop."
+Write-Host "A FocusCam shortcut is on the desktop and in Startup."
+Write-Host "FocusCam stays minimized and starts a session when Jarvis writes focus-active.json."
 Write-Host "First check:  run.bat --self-test"
 Write-Host "Then:         run.bat --demo"
-Write-Host "Daily use:    double-click the FocusCam shortcut, then Start."
+Write-Host "Daily use:    leave FocusCam running, then start a session from the Jarvis home page."

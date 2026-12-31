@@ -2,6 +2,7 @@
   "output_path": "C:\\Users\\josen\\Josenfile\\Jarvis\\focus-vision.json",
   "signal_path": "C:\\Users\\josen\\Josenfile\\Jarvis\\focus-active.json",
   "sessions_path": "C:\\Users\\josen\\Josenfile\\Jarvis\\focus-sessions.json",
+  "marks_path": "C:\\Users\\josen\\Josenfile\\Jarvis\\focus-marks.jsonl",
   "clips_dir": "C:\\Users\\josen\\Josenfile\\FocusCam\\clips",
   "videos_dir": "C:\\Users\\josen\\Josenfile\\FocusCam\\videos",
   "data_dir": "C:\\Users\\josen\\Josenfile\\FocusCam\\data",
@@ -36,9 +37,10 @@
   "video_disk_warn_gb": 5,
   "label_debounce_seconds": 3,
   "hotkey_toggle": "ctrl+shift+f",
-  "hotkey_focus_start": "ctrl+shift+s",
   "hotkey_slipped": "ctrl+shift+l",
   "hotkey_slipped_alias": "ctrl+shift+n",
+  "hotkey_back_to_focus": "ctrl+shift+b",
+  "safety_stop_extra_minutes": 15,
   "activitywatch_url": "http://localhost:5600",
   "activitywatch_timeout_seconds": 2,
   "distracting_patterns": [
@@ -53,5 +55,5 @@
   ],
   "game_exes": [],
   "planned_minutes_default": 45,
-  "signal_poll_seconds": 1.0
+  "signal_poll_seconds": 2.0
 }

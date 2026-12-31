@@ -11,11 +11,11 @@ from focuscam.selftest import run_self_test
 
 
 STEPS = (
-    (6, "Sit at the desk. The session is starting."),
-    (6, "Press Ctrl+Shift+S to mark that you started focusing."),
+    (6, "Sit at the desk. Session start already counts as focus start."),
     (10, "Stand up and leave the chair so the camera sees an empty desk."),
     (8, "Come back and sit down."),
     (6, "Press Ctrl+Shift+L once to mark a slip."),
+    (6, "Press Ctrl+Shift+B once to mark back to focus."),
 )
 
 
@@ -27,7 +27,7 @@ def run_demo(cfg: dict[str, Any], headless: bool = False) -> int:
     print("FocusCam demo session")
     print("The camera turns on only for this demo. Follow each prompt.")
     controller = SessionController(cfg, status_cb=lambda status: print(f"  [{status.get('phase')}] {status.get('state')} {status.get('message')}"))
-    controller.start(session_id="demo-session", source="demo")
+    controller.start(session_id="demo-session", planned_minutes=5, source="demo")
     try:
         for seconds, prompt in STEPS:
             print(f"\n>>> {prompt}")
@@ -35,10 +35,10 @@ def run_demo(cfg: dict[str, Any], headless: bool = False) -> int:
             while remaining > 0 and controller.running:
                 time.sleep(1)
                 remaining -= 1
-            if "Ctrl+Shift+S" in prompt:
-                controller.mark_focus_start()
             if "Ctrl+Shift+L" in prompt:
                 controller.mark_slipped()
+            if "Ctrl+Shift+B" in prompt:
+                controller.mark_back_to_focus()
         print("\nStopping demo...")
     finally:
         controller.stop()
@@ -55,7 +55,7 @@ def run_demo(cfg: dict[str, Any], headless: bool = False) -> int:
         print(f"  {item['start']} -> {item['end']}  {item['state']}")
     print("\nLabels:")
     for item in session.get("labels", []):
-        print(f"  {item['t']}  {item['type']}  video_offset={item['video_offset_seconds']}")
+        print(f"  {item['t']}  {item['type']}  source={item.get('source')}  video_offset={item['video_offset_seconds']}")
     video = session.get("video")
     if video:
         print(

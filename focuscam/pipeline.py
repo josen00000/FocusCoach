@@ -17,7 +17,7 @@ from focuscam.detect import DetectorBundle, models_ready
 from focuscam.features import aw_path, features_path, write_features_jsonl
 from focuscam.output import append_session, validate_session
 from focuscam.recorder import SessionRecorder
-from focuscam.sessions import load_jarvis_sessions, match_jarvis_session
+from focuscam.sessions import MarksTailer, load_jarvis_sessions, match_jarvis_session, safety_stop_seconds
 from focuscam.timeutil import now, to_iso
 from focuscam.types import Observation
 from focuscam.video import (
@@ -38,11 +38,16 @@ class SessionController:
         self.status_cb = status_cb or (lambda _status: None)
         self._thread: threading.Thread | None = None
         self._stop = threading.Event()
-        self._labels: queue.Queue[str] = queue.Queue()
+        self._labels: queue.Queue[tuple[str, str]] = queue.Queue()
         self.running = False
         self.current_state = "present"
         self.camera_on = False
         self.disk_warning: str | None = None
+        self.planned_minutes = float(cfg.get("planned_minutes_default", 45))
+        self.safety_deadline_s = safety_stop_seconds(
+            self.planned_minutes,
+            float(cfg.get("safety_stop_extra_minutes", 15)),
+        )
 
     def start(
         self,
@@ -50,9 +55,16 @@ class SessionController:
         planned_minutes: float | None = None,
         source: str = "manual",
     ) -> None:
-        del planned_minutes, source
+        del source
         if self.running:
             return
+        self.planned_minutes = float(
+            planned_minutes if planned_minutes is not None else self.cfg.get("planned_minutes_default", 45)
+        )
+        self.safety_deadline_s = safety_stop_seconds(
+            self.planned_minutes,
+            float(self.cfg.get("safety_stop_extra_minutes", 15)),
+        )
         self._stop.clear()
         self.running = True
         self._thread = threading.Thread(
@@ -70,13 +82,13 @@ class SessionController:
         self.running = False
         self.camera_on = False
 
-    def mark_focus_start(self) -> None:
-        if self.running:
-            self._labels.put("focus_start")
-
     def mark_slipped(self) -> None:
         if self.running:
-            self._labels.put("slipped")
+            self._labels.put(("slipped", "hotkey"))
+
+    def mark_back_to_focus(self) -> None:
+        if self.running:
+            self._labels.put(("back_to_focus", "hotkey"))
 
     def mark_lost_focus(self) -> None:
         self.mark_slipped()
@@ -187,18 +199,24 @@ class SessionController:
             LOGGER.warning("Session video recording failed: %s", exc)
             return None
 
-    def _drain_labels(self, recorder: SessionRecorder, t: float) -> str | None:
+    def _drain_labels(self, recorder: SessionRecorder, t: float, marks: MarksTailer) -> str | None:
         message = None
         while True:
             try:
-                label_type = self._labels.get_nowait()
+                label_type, source = self._labels.get_nowait()
             except queue.Empty:
                 break
-            label = recorder.add_label(t, label_type)
+            label = recorder.add_label(t, label_type, source=source)
             if label:
-                message = "Focus start marked" if label_type == "focus_start" else "Slip marked"
-                phase = "focus_start" if label_type == "focus_start" else "slipped"
-                self._emit(phase=phase, message=message)
+                message = "Back to focus marked" if label_type == "back_to_focus" else "Slip marked"
+                self._emit(phase=label_type, message=message)
+        for mark in marks.poll():
+            label_type = str(mark.get("type"))
+            stamp = str(mark.get("t") or "")
+            label = recorder.add_label(t, label_type, source="jarvis", timestamp=stamp or None)
+            if label:
+                message = "Back to focus marked" if label_type == "back_to_focus" else "Slip marked"
+                self._emit(phase=label_type, message=message)
         return message
 
     def _track(
@@ -225,16 +243,21 @@ class SessionController:
         previous: Observation | None = None
         writer: SessionVideoWriter | None = None
         video_attempted = False
+        marks = MarksTailer(self.cfg.get("marks_path", ""), session_id)
 
         while not self._stop.is_set():
             loop_started = time.monotonic()
             t = loop_started - t0
+            if t >= self.safety_deadline_s:
+                recorder.add_camera_error(t, "safety stop: planned_minutes + 15 elapsed")
+                self._stop.set()
+                break
             frame = camera.read()
             if frame is None:
                 obs = Observation(t=t, camera_ok=False)
                 recorder.add_observation(obs)
                 self.current_state = recorder.last_state
-                self._drain_labels(recorder, t)
+                self._drain_labels(recorder, t, marks)
                 self._emit(phase="tracking", message="Camera frame missing")
                 time.sleep(capture_interval)
                 continue
@@ -298,7 +321,7 @@ class SessionController:
 
             state = recorder.add_observation(obs)
             self.current_state = state
-            marked = self._drain_labels(recorder, t)
+            marked = self._drain_labels(recorder, t, marks)
             if not marked:
                 message = state
                 if self.disk_warning:

@@ -7,10 +7,11 @@ Plan
    ActivityWatch dump <session_id>.aw.json. Do not read window titles from
    focus-vision.json; that file only has non-sensitive summaries.
 2. Labeling plan:
-   - Windows between a focus_start press and the next slipped press are
-     focused.
-   - Windows after slipped, during distracting_app_spans, and during
-     away_from_desk are not focused.
+   - Session start until the first slipped mark is focused.
+   - From slipped until back_to_focus is not focused.
+   - If there is no back_to_focus after a slip, exclude the rest of the
+     session as unknown. Do not assume focused or not focused.
+   - away_from_desk spans and distracting-app spans are not focused.
 3. Train a small gradient-boosting model on the raw webcam features plus
    ActivityWatch distracting/AFK signals.
 4. Evaluate on held-out days, never on random windows from the same day.

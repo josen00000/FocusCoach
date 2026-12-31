@@ -73,8 +73,8 @@ def run_synthetic_pipeline(cfg: dict[str, Any], output_path: Path) -> dict[str, 
     observations = build_synthetic_session(cfg)
     for obs in observations:
         recorder.add_observation(obs)
-    recorder.add_label(2.0, "focus_start")
-    recorder.add_label(40.0, "slipped")
+    recorder.add_label(40.0, "slipped", source="hotkey")
+    recorder.add_label(48.0, "back_to_focus", source="hotkey")
     ended = add_seconds(started, observations[-1].t)
     session = recorder.finish(ended, observations[-1].t)
     session["video"] = None

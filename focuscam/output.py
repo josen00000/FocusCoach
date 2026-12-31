@@ -8,7 +8,7 @@ import tempfile
 from pathlib import Path
 from typing import Any
 
-from focuscam.constants import FORBIDDEN_WRITE_NAMES, LABEL_TYPES, PRESENCE_STATES
+from focuscam.constants import FORBIDDEN_WRITE_NAMES, LABEL_SOURCES, LABEL_TYPES, PRESENCE_STATES
 from focuscam.timeutil import parse_iso
 
 SESSION_KEYS = (
@@ -159,6 +159,7 @@ def validate_session(session: dict[str, Any]) -> None:
             and not isinstance(label.get("video_offset_seconds"), bool),
             f"labels[{index}].video_offset_seconds must be a number",
         )
+        _require(label.get("source") in LABEL_SOURCES, f"labels[{index}].source is invalid")
 
     _require(isinstance(session["distracting_app_spans"], list), "distracting_app_spans must be a list")
     for index, span in enumerate(session["distracting_app_spans"]):

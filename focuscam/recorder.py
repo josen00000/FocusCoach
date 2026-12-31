@@ -8,7 +8,7 @@ from typing import Any
 from focuscam.features import WindowTracker
 from focuscam.labels import DebouncedPress
 from focuscam.states import PresenceSmoother, TimelineSegment
-from focuscam.timeutil import add_seconds, to_iso
+from focuscam.timeutil import add_seconds, parse_iso, to_iso
 from focuscam.types import Observation
 
 
@@ -26,8 +26,8 @@ class SessionRecorder:
         self.smoother = PresenceSmoother(cfg)
         self.windows = WindowTracker(int(cfg.get("feature_window_seconds", 10)))
         debounce = float(cfg.get("label_debounce_seconds", 3))
-        self.focus_start = DebouncedPress(debounce)
         self.slipped = DebouncedPress(debounce)
+        self.back_to_focus = DebouncedPress(debounce)
         self.origin_t: float | None = 0.0
         self.window_rows: list[dict[str, Any]] = []
         self.labels: list[dict[str, Any]] = []
@@ -37,6 +37,7 @@ class SessionRecorder:
         self.video: dict[str, Any] | None = None
         self.video_start_t: float | None = None
         self.phone_events: list[dict[str, Any]] = []
+        self.add_label(0.0, "focus_start", source="session_start", debounce=False)
 
     def iso_for(self, t: float) -> str:
         if self.origin_t is None:
@@ -55,14 +56,32 @@ class SessionRecorder:
         origin = self.video_start_t if self.video_start_t is not None else (self.origin_t or 0.0)
         return max(0.0, float(t) - float(origin))
 
-    def add_label(self, t: float, label_type: str) -> dict[str, Any] | None:
-        marker = self.focus_start if label_type == "focus_start" else self.slipped
-        if not marker.accept(t):
-            return None
+    def add_label(
+        self,
+        t: float,
+        label_type: str,
+        source: str = "hotkey",
+        debounce: bool = True,
+        timestamp: str | None = None,
+    ) -> dict[str, Any] | None:
+        if debounce:
+            marker = self.back_to_focus if label_type == "back_to_focus" else self.slipped
+            if label_type == "focus_start":
+                return None
+            if not marker.accept(t):
+                return None
+        offset_t = t
+        if timestamp:
+            try:
+                marked_at = parse_iso(timestamp)
+                offset_t = max(0.0, (marked_at - self.started_at).total_seconds())
+            except ValueError:
+                offset_t = t
         label = {
             "type": label_type,
-            "t": self.iso_for(t),
-            "video_offset_seconds": round(self.video_offset_seconds(t), 3),
+            "t": timestamp or self.iso_for(t),
+            "video_offset_seconds": round(self.video_offset_seconds(offset_t), 3),
+            "source": source,
         }
         self.labels.append(label)
         return label
