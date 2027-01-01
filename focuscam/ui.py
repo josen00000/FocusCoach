@@ -21,6 +21,9 @@ class FocusCamApp:
         self.watcher = SignalWatcher(cfg["signal_path"])
         self.confirm_until = 0.0
         self.last_signal_poll = 0.0
+        self.last_status_write = 0.0
+        self.controller.status.set_idle_ready()
+        self.controller.status.write()
         self.root = tk.Tk()
         self.root.title("FocusCam")
         self.root.attributes("-topmost", True)
@@ -116,6 +119,7 @@ class FocusCamApp:
 
     def _tick(self) -> None:
         self._poll_signal()
+        self._write_status()
 
         disk_warning = None
         while True:
@@ -159,10 +163,23 @@ class FocusCamApp:
 
         self.root.after(200, self._tick)
 
+    def _write_status(self, force: bool = False) -> None:
+        now = time.monotonic()
+        interval = float(self.cfg.get("status_write_seconds", 2))
+        if not force and now - self.last_status_write < interval:
+            return
+        self.last_status_write = now
+        try:
+            self.controller.status.write()
+        except OSError:
+            return
+
     def on_close(self) -> None:
         self.hotkeys.stop()
         if self.controller.running:
             self.controller.stop()
+        self.controller.status.set_idle_ready()
+        self._write_status(force=True)
         self.root.destroy()
 
     def run(self) -> None:

@@ -67,6 +67,12 @@ Phone detection is stored as a raw event in the local features file. It is not a
 
 ## Files written
 
+Live status for the Jarvis home page:
+
+`C:\Users\josen\Josenfile\Jarvis\focuscam-status.json`
+
+FocusCam writes this file about every 2 seconds, including idle watcher mode. Jarvis treats the camera as offline if `updated_at` is older than 10 seconds. After a session finishes saving, `camera` stays `saved` until the next session starts. On clean exit FocusCam writes `camera: "ready"`. The contract is in `docs/JARVIS-INTEGRATION.md`.
+
 Jarvis summary, non-sensitive only:
 
 `C:\Users\josen\Josenfile\Jarvis\focus-vision.json`

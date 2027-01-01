@@ -18,6 +18,7 @@ from focuscam.features import aw_path, features_path, write_features_jsonl
 from focuscam.output import append_session, validate_session
 from focuscam.recorder import SessionRecorder
 from focuscam.sessions import MarksTailer, load_jarvis_sessions, match_jarvis_session, safety_stop_seconds
+from focuscam.status import StatusBoard
 from focuscam.timeutil import now, to_iso
 from focuscam.types import Observation
 from focuscam.video import (
@@ -48,6 +49,8 @@ class SessionController:
             self.planned_minutes,
             float(cfg.get("safety_stop_extra_minutes", 15)),
         )
+        self.status = StatusBoard(cfg)
+        self.session_id: str | None = None
 
     def start(
         self,
@@ -67,9 +70,13 @@ class SessionController:
         )
         self._stop.clear()
         self.running = True
+        own_id = session_id or f"focuscam-{uuid.uuid4().hex[:12]}"
+        self.session_id = own_id
+        self.status.begin_session(own_id)
+        self.status.write()
         self._thread = threading.Thread(
             target=self._run,
-            kwargs={"session_id": session_id},
+            kwargs={"session_id": own_id},
             name="focuscam-session",
             daemon=True,
         )
@@ -103,7 +110,7 @@ class SessionController:
     def _run(self, session_id: str | None) -> None:
         tz_name = self.cfg.get("timezone", "America/Chicago")
         started_at = now(tz_name)
-        own_id = session_id or f"focuscam-{uuid.uuid4().hex[:12]}"
+        own_id = session_id or self.session_id or f"focuscam-{uuid.uuid4().hex[:12]}"
         recorder = SessionRecorder(self.cfg, own_id, started_at)
         camera = None
         detectors = None
@@ -119,10 +126,14 @@ class SessionController:
             )
             detectors = DetectorBundle(self.cfg)
             self.camera_on = True
+            self.status.set_recording()
+            self.status.write()
             self._emit(phase="tracking", message="Collecting session data")
             self._track(camera, detectors, recorder, started_at, own_id, writer_box)
         except Exception as exc:
             recorder.add_camera_error(recorder.last_t or 0.0, str(exc))
+            self.status.set_error(str(exc))
+            self.status.write()
             self._emit(phase="error", message=str(exc))
         finally:
             writer = writer_box[0]
@@ -146,11 +157,20 @@ class SessionController:
             if camera is not None:
                 camera.close()
             self.camera_on = False
+            self.status.set_saving(recorder.last_t)
+            self.status.write()
             ended_at = now(tz_name)
             session = recorder.finish(ended_at, recorder.last_t)
             session["labels"] = recorder.labels
             session["video"] = recorder.video
             self._write_local_and_summary(session, recorder, started_at)
+            self.status.set_saved(
+                session["session_id"],
+                recorder.labels,
+                bool(session.get("video")),
+                self.status.away.seconds(),
+            )
+            self.status.write()
             self.running = False
             self._emit(phase="idle", message="Session saved", camera_on=False, running=False)
 
@@ -258,6 +278,7 @@ class SessionController:
                 recorder.add_observation(obs)
                 self.current_state = recorder.last_state
                 self._drain_labels(recorder, t, marks)
+                self.status.update_live(t, recorder.last_state, False, recorder.labels)
                 self._emit(phase="tracking", message="Camera frame missing")
                 time.sleep(capture_interval)
                 continue
@@ -322,6 +343,7 @@ class SessionController:
             state = recorder.add_observation(obs)
             self.current_state = state
             marked = self._drain_labels(recorder, t, marks)
+            self.status.update_live(t, state, True, recorder.labels)
             if not marked:
                 message = state
                 if self.disk_warning:

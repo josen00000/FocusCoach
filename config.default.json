@@ -3,6 +3,8 @@
   "signal_path": "C:\\Users\\josen\\Josenfile\\Jarvis\\focus-active.json",
   "sessions_path": "C:\\Users\\josen\\Josenfile\\Jarvis\\focus-sessions.json",
   "marks_path": "C:\\Users\\josen\\Josenfile\\Jarvis\\focus-marks.jsonl",
+  "status_path": "C:\\Users\\josen\\Josenfile\\Jarvis\\focuscam-status.json",
+  "status_write_seconds": 2,
   "clips_dir": "C:\\Users\\josen\\Josenfile\\FocusCam\\clips",
   "videos_dir": "C:\\Users\\josen\\Josenfile\\FocusCam\\videos",
   "data_dir": "C:\\Users\\josen\\Josenfile\\FocusCam\\data",
