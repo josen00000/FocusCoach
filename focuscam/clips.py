@@ -35,7 +35,7 @@ class ClipPlanner:
 
     def update(self, t: float, state: str) -> list[ClipJob]:
         finished: list[ClipJob] = []
-        if self.prev_state == "focused_on_screen" and state in CLIP_TRIGGER_STATES:
+        if self.prev_state == "present" and state in CLIP_TRIGGER_STATES:
             before = float(self.cfg["clip_before_seconds"])
             after = float(self.cfg["clip_after_seconds"])
             self.pending.append(

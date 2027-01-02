@@ -12,29 +12,41 @@ from focuscam.selftest import build_synthetic_session
 from focuscam.timeutil import zone
 
 
-def test_synthetic_session_matches_schema(cfg, calibration, tmp_path: Path):
+def test_synthetic_session_matches_schema(cfg, tmp_path: Path):
     started = datetime(2026, 12, 31, 9, 0, tzinfo=zone())
-    session = replay_observations(
-        cfg,
-        build_synthetic_session(cfg),
-        "schema-1",
-        started,
-        calibration,
-    )
+    session = replay_observations(cfg, build_synthetic_session(cfg), "schema-1", started)
     path = tmp_path / "focus-vision.json"
     document = append_session(path, session)
     validate_document(document)
     loaded = json.loads(path.read_text(encoding="utf-8"))
+    row = loaded["sessions"][0]
     assert loaded["version"] == 1
-    assert loaded["sessions"][0]["session_id"] == "schema-1"
-    assert loaded["sessions"][0]["started_at"].endswith("-06:00") or loaded["sessions"][0]["started_at"].endswith("-05:00")
-    assert "video" in loaded["sessions"][0]
-    assert loaded["sessions"][0]["video"] is None
+    assert row["session_id"] == "schema-1"
+    assert "presence" in row
+    assert "windows" not in row
+    assert "calibration" not in row
+    assert row["video"] is None
+    assert all(item["state"] in {"present", "away_from_desk"} for item in row["presence"])
 
 
-def test_schema_rejects_zero_for_missing_feature(cfg, calibration, tmp_path: Path):
+def test_schema_rejects_raw_features_in_jarvis_file(cfg, tmp_path: Path):
     started = datetime(2026, 12, 31, 9, 0, tzinfo=zone())
-    session = replay_observations(cfg, build_synthetic_session(cfg), "schema-2", started, calibration)
-    session["windows"][0]["head_movement_rate"] = "missing"
+    session = replay_observations(cfg, build_synthetic_session(cfg), "schema-2", started)
+    session["windows"] = []
+    with pytest.raises(SchemaError):
+        append_session(tmp_path / "focus-vision.json", session)
+
+
+def test_schema_rejects_window_titles(cfg, tmp_path: Path):
+    started = datetime(2026, 12, 31, 9, 0, tzinfo=zone())
+    session = replay_observations(cfg, build_synthetic_session(cfg), "schema-3", started)
+    session["distracting_app_spans"] = [
+        {
+            "start": session["started_at"],
+            "end": session["ended_at"],
+            "category": "youtube",
+            "title": "secret video",
+        }
+    ]
     with pytest.raises(SchemaError):
         append_session(tmp_path / "focus-vision.json", session)

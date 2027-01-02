@@ -1,4 +1,4 @@
-"""Detector observations and calibration baselines."""
+"""Detector observations for data collection."""
 
 from __future__ import annotations
 
@@ -15,8 +15,8 @@ def none_if_missing(value: Any) -> Any:
 class Observation:
     """One sampled moment from the detectors.
 
-    Angles are degrees. Gaze is a unitless offset from the eye center.
-    A missing measurement is None, never 0.
+    Angles are raw degrees. Gaze is a unitless offset. A missing measurement
+    is None, never 0.
     """
 
     t: float
@@ -30,12 +30,23 @@ class Observation:
     gaze_x: float | None = None
     gaze_y: float | None = None
     blink_score: float | None = None
+    mouth_open: float | None = None
+    smile: float | None = None
+    brow_raise: float | None = None
+    brow_furrow: float | None = None
+    pose_lean: float | None = None
+    shoulder_x: float | None = None
+    shoulder_y: float | None = None
+    hand_near_face: bool | None = None
+    hand_activity: float | None = None
     motion_energy: float | None = None
     extras: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass
 class Calibration:
+    """Unused by the live collector. Kept so leftover calibration helpers still import."""
+
     yaw: float | None = None
     pitch: float | None = None
     roll: float | None = None

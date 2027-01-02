@@ -26,7 +26,7 @@ def test_atomic_write_replaces_previous_complete_file(tmp_path: Path):
 
 
 def test_never_writes_jarvis_owned_files(tmp_path: Path):
-    for name in ("focus-sessions.json", "habit-checkins.json", "habit-status.js"):
+    for name in ("focus-sessions.json", "habit-checkins.json", "habit-status.js", "focus-active.json", "focus-marks.jsonl"):
         with pytest.raises(PermissionError):
             atomic_write_json(tmp_path / name, {"nope": True})
         assert not (tmp_path / name).exists()
@@ -42,6 +42,6 @@ def test_append_session_does_not_touch_neighbor_files(tmp_path: Path, cfg, calib
     neighbor = tmp_path / "focus-sessions.json"
     neighbor.write_text('{"sessions":[]}\n', encoding="utf-8")
     started = datetime(2026, 12, 31, 9, 0, tzinfo=zone())
-    session = replay_observations(cfg, build_synthetic_session(cfg), "atomic-1", started, calibration)
+    session = replay_observations(cfg, build_synthetic_session(cfg), "atomic-1", started)
     append_session(tmp_path / "focus-vision.json", session)
     assert neighbor.read_text(encoding="utf-8") == '{"sessions":[]}\n'

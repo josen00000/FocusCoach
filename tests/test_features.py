@@ -2,56 +2,51 @@ from __future__ import annotations
 
 from datetime import datetime
 
-from focuscam.recorder import replay_observations
+from focuscam.recorder import SessionRecorder
 from focuscam.timeutil import zone
 from tests.conftest import obs
 
 
-def test_window_features_from_synthetic_observations(cfg, calibration):
-    samples = []
+def test_raw_window_features_from_synthetic_observations(cfg):
+    started = datetime(2026, 12, 31, 9, 0, tzinfo=zone())
+    recorder = SessionRecorder(cfg, "feat-1", started)
     t = 0.0
     while t <= 30.0:
-        yaw = 0.0 if int(t) % 2 == 0 else 4.0
         blink = 0.9 if abs(t - 5.0) < 0.15 or abs(t - 15.0) < 0.15 else 0.05
-        gaze_x = 0.0 if t < 10 else 0.4
-        samples.append(obs(t, yaw=yaw, blink_score=blink, gaze_x=gaze_x, motion_energy=2.5))
+        recorder.add_observation(obs(t, yaw=4.0, blink_score=blink, motion_energy=2.5, phone_visible=t > 20))
         t += 0.2
+    recorder.finish(started, 30.0)
+    assert recorder.window_rows
+    first = recorder.window_rows[0]
+    assert first["window_seconds"] == 10
+    assert first["yaw_mean"] == 4.0
+    assert first["blink_count"] is not None
+    assert first["motion_energy_mean"] == 2.5
+    assert first["face_present_fraction"] == 1.0
+    assert "seconds_per_state" not in first
+
+
+def test_missing_raw_features_are_null_not_zero(cfg):
     started = datetime(2026, 12, 31, 9, 0, tzinfo=zone())
-    session = replay_observations(cfg, samples, "feat-1", started, calibration)
-    tens = [window for window in session["windows"] if window["window_seconds"] == 10]
-    thirties = [window for window in session["windows"] if window["window_seconds"] == 30]
-    assert tens
-    assert thirties
-    first = tens[0]
-    assert first["head_movement_rate"] is not None
-    assert first["blink_rate"] is not None
-    assert first["gaze_jump_count"] is not None
-    assert first["fidget_motion_energy"] == 2.5
-    assert first["seconds_per_state"] is not None
-    assert "focused_on_screen" in first["seconds_per_state"]
-
-
-def test_missing_window_features_are_null_not_zero(cfg, calibration):
-    samples = [
-        obs(
-            t / 5,
-            face_present=False,
-            person_present=True,
-            yaw=None,
-            pitch=None,
-            roll=None,
-            gaze_x=None,
-            gaze_y=None,
-            blink_score=None,
-            motion_energy=None,
+    recorder = SessionRecorder(cfg, "feat-missing", started)
+    for t in range(0, 60):
+        recorder.add_observation(
+            obs(
+                t / 5,
+                face_present=False,
+                person_present=True,
+                yaw=None,
+                pitch=None,
+                roll=None,
+                gaze_x=None,
+                gaze_y=None,
+                blink_score=None,
+                motion_energy=None,
+            )
         )
-        for t in range(0, 60)
-    ]
-    started = datetime(2026, 12, 31, 9, 0, tzinfo=zone())
-    session = replay_observations(cfg, samples, "feat-missing", started, calibration)
-    assert session["windows"]
-    for window in session["windows"]:
-        assert window["head_movement_rate"] is None
-        assert window["blink_rate"] is None
-        assert window["gaze_jump_count"] is None
-        assert window["fidget_motion_energy"] is None
+    recorder.finish(started, 12.0)
+    assert recorder.window_rows
+    for window in recorder.window_rows:
+        assert window["yaw_mean"] is None
+        assert window["blink_count"] is None
+        assert window["motion_energy_mean"] is None

@@ -50,7 +50,7 @@ def test_video_retention_never_deletes_by_size(tmp_path: Path):
 
 def test_session_record_includes_video_field(cfg, calibration, tmp_path: Path):
     started = datetime(2026, 12, 31, 9, 0, tzinfo=zone())
-    session = replay_observations(cfg, build_synthetic_session(cfg), "video-1", started, calibration)
+    session = replay_observations(cfg, build_synthetic_session(cfg), "video-1", started)
     assert "video" in session
     session["video"] = {
         "file": str(tmp_path / "videos" / "2026-12-31" / f"{video_filename('video-1')}"),
@@ -68,7 +68,7 @@ def test_session_record_includes_video_field(cfg, calibration, tmp_path: Path):
 
 def test_failed_recording_writes_null_video(cfg, calibration):
     started = datetime(2026, 12, 31, 9, 0, tzinfo=zone())
-    session = replay_observations(cfg, build_synthetic_session(cfg), "video-null", started, calibration)
+    session = replay_observations(cfg, build_synthetic_session(cfg), "video-null", started)
     session["video"] = None
     session["camera_errors"].append(
         {"at": session["started_at"], "message": "session video recording failed: camera busy"}

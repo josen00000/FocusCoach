@@ -1,4 +1,4 @@
-"""Guided demo session so Josen can check the detector against real actions."""
+"""Guided demo session for presence detection and labels."""
 
 from __future__ import annotations
 
@@ -11,16 +11,11 @@ from focuscam.selftest import run_self_test
 
 
 STEPS = (
-    (8, "Look at the center of the screen and stay still."),
-    (8, "Look away from the screen, as if reading notes beside the keyboard."),
-    (8, "Look back at the screen."),
-    (8, "Hold your phone up in view of the camera."),
-    (6, "Put the phone down and look at the screen."),
+    (6, "Sit at the desk. Session start already counts as focus start."),
     (10, "Stand up and leave the chair so the camera sees an empty desk."),
-    (8, "Sit back down and look at the screen."),
-    (6, "Close your eyes for a few seconds."),
-    (6, "Open your eyes and look at the screen."),
-    (6, "Press Ctrl+Shift+L once to mark a lost-focus moment."),
+    (8, "Come back and sit down."),
+    (6, "Press Ctrl+Shift+L once to mark a slip."),
+    (6, "Press Ctrl+Shift+B once to mark back to focus."),
 )
 
 
@@ -34,14 +29,16 @@ def run_demo(cfg: dict[str, Any], headless: bool = False) -> int:
     controller = SessionController(cfg, status_cb=lambda status: print(f"  [{status.get('phase')}] {status.get('state')} {status.get('message')}"))
     controller.start(session_id="demo-session", planned_minutes=5, source="demo")
     try:
-        # Give calibration a moment, then walk through the script.
-        time.sleep(float(cfg.get("calibration_seconds", 5)) + 1.0)
         for seconds, prompt in STEPS:
             print(f"\n>>> {prompt}")
             remaining = seconds
             while remaining > 0 and controller.running:
                 time.sleep(1)
                 remaining -= 1
+            if "Ctrl+Shift+L" in prompt:
+                controller.mark_slipped()
+            if "Ctrl+Shift+B" in prompt:
+                controller.mark_back_to_focus()
         print("\nStopping demo...")
     finally:
         controller.stop()
@@ -53,9 +50,12 @@ def run_demo(cfg: dict[str, Any], headless: bool = False) -> int:
         print("No session was written.")
         return 1
     session = document["sessions"][-1]
-    print("\nDetected timeline:")
-    for item in session["timeline"]:
+    print("\nPresence timeline:")
+    for item in session["presence"]:
         print(f"  {item['start']} -> {item['end']}  {item['state']}")
+    print("\nLabels:")
+    for item in session.get("labels", []):
+        print(f"  {item['t']}  {item['type']}  source={item.get('source')}  video_offset={item['video_offset_seconds']}")
     video = session.get("video")
     if video:
         print(
@@ -64,7 +64,6 @@ def run_demo(cfg: dict[str, Any], headless: bool = False) -> int:
         )
     else:
         print("\nSession video: none")
-    lost = [item for item in session.get("labels", []) if item.get("type") == "lost_focus"]
-    print(f"Lost-focus presses: {len(lost)}")
+    print(f"ActivityWatch: {session.get('aw_status')}")
     print("\nIf a step was missed, check lighting, camera angle, and the known limits in the README.")
     return 0

@@ -68,9 +68,64 @@ def read_signal(path: str | Path) -> dict[str, Any] | None:
         return None
     if data.get("active") is False:
         return None
-    if data.get("session_id") or data.get("started_at"):
+    if data.get("active") is True or data.get("session_id") or data.get("started_at"):
         return data
     return None
+
+
+def safety_stop_seconds(planned_minutes: float | None, extra_minutes: float = 15) -> float:
+    planned = 45.0 if planned_minutes is None else float(planned_minutes)
+    return (planned + float(extra_minutes)) * 60.0
+
+
+class MarksTailer:
+    """Tail Jarvis focus-marks.jsonl during one session."""
+
+    def __init__(self, path: str | Path, session_id: str):
+        self.path = Path(path)
+        self.session_id = str(session_id)
+        self._offset = 0
+        self._inode: int | None = None
+        if self.path.exists():
+            self._offset = self.path.stat().st_size
+            self._inode = self.path.stat().st_ino
+
+    def poll(self) -> list[dict[str, Any]]:
+        if not self.path.exists():
+            return []
+        try:
+            stat = self.path.stat()
+        except OSError:
+            return []
+        if self._inode is not None and stat.st_ino != self._inode:
+            self._offset = 0
+        if stat.st_size < self._offset:
+            self._offset = 0
+        self._inode = stat.st_ino
+        marks: list[dict[str, Any]] = []
+        try:
+            with self.path.open("r", encoding="utf-8") as handle:
+                handle.seek(self._offset)
+                chunk = handle.read()
+                self._offset = handle.tell()
+        except OSError:
+            return []
+        for line in chunk.splitlines():
+            text = line.strip()
+            if not text:
+                continue
+            try:
+                item = json.loads(text)
+            except json.JSONDecodeError:
+                continue
+            if not isinstance(item, dict):
+                continue
+            if str(item.get("session_id") or "") != self.session_id:
+                continue
+            if item.get("type") not in {"slipped", "back_to_focus"}:
+                continue
+            marks.append(item)
+        return marks
 
 
 class SignalWatcher:
